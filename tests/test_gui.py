@@ -80,6 +80,66 @@ class SuiteGuiTests(unittest.TestCase):
         for combo in (self.window.analyzer.combo_period, self.window.analyzer.combo_algo):
             self.assertIsInstance(combo.itemDelegate(), QStyledItemDelegate)
 
+    def test_spinbox_arrow_assets_exist_and_are_valid(self):
+        from PySide6.QtGui import QPixmap
+        from collaudo_suite.styles import _asset_url
+
+        for asset_name in ("spin_up.png", "spin_down.png"):
+            path = Path(_asset_url(asset_name))
+            self.assertTrue(path.is_file(), f"Asset mancante: {path}")
+            self.assertFalse(QPixmap(str(path)).isNull(), f"Asset non valido: {path}")
+
+    def test_all_spinboxes_have_visible_up_down_buttons_and_step(self):
+        from PySide6.QtWidgets import QStyle, QStyleOptionSpinBox
+
+        self.window.show()
+        self.window.tabs.setCurrentIndex(1)
+        self.app.processEvents()
+
+        analyzer_spins = (
+            self.window.analyzer.spin_keyword_threshold,
+            self.window.analyzer.spin_thresh,
+            self.window.analyzer.spin_occ,
+            self.window.analyzer.spin_exhaustive,
+            self.window.analyzer.spin_bucket,
+        )
+        for spin in analyzer_spins:
+            opt = QStyleOptionSpinBox()
+            spin.initStyleOption(opt)
+            up_rect = spin.style().subControlRect(
+                QStyle.ComplexControl.CC_SpinBox, opt, QStyle.SubControl.SC_SpinBoxUp, spin
+            )
+            down_rect = spin.style().subControlRect(
+                QStyle.ComplexControl.CC_SpinBox, opt, QStyle.SubControl.SC_SpinBoxDown, spin
+            )
+            self.assertGreaterEqual(up_rect.width(), 14)
+            self.assertGreaterEqual(up_rect.height(), 10)
+            self.assertGreaterEqual(down_rect.width(), 14)
+            self.assertGreaterEqual(down_rect.height(), 10)
+            self.assertGreater(spin.lineEdit().width(), 30)
+
+            before = spin.value()
+            spin.stepUp()
+            self.assertEqual(spin.value(), before + spin.singleStep())
+            spin.stepDown()
+            self.assertEqual(spin.value(), before)
+
+        self.window.tabs.setCurrentIndex(2)
+        self.app.processEvents()
+        checklist_spin = self.window.checklist.map_count_spin
+        opt = QStyleOptionSpinBox()
+        checklist_spin.initStyleOption(opt)
+        up_rect = checklist_spin.style().subControlRect(
+            QStyle.ComplexControl.CC_SpinBox, opt, QStyle.SubControl.SC_SpinBoxUp, checklist_spin
+        )
+        down_rect = checklist_spin.style().subControlRect(
+            QStyle.ComplexControl.CC_SpinBox, opt, QStyle.SubControl.SC_SpinBoxDown, checklist_spin
+        )
+        self.assertGreaterEqual(up_rect.width(), 12)
+        self.assertGreaterEqual(up_rect.height(), 10)
+        self.assertGreaterEqual(down_rect.width(), 12)
+        self.assertGreaterEqual(down_rect.height(), 10)
+
     def test_pdf_export_runs_in_background_thread(self):
         checklist = self.window.checklist
         with tempfile.TemporaryDirectory() as tmp:
@@ -99,6 +159,104 @@ class SuiteGuiTests(unittest.TestCase):
             self.assertTrue(target.exists())
             self.assertEqual(opened, [str(target)])
             self.assertIsNone(checklist._pdf_thread)
+
+    def test_load_work_ignores_legacy_map_source_key(self):
+        import json
+
+        checklist = self.window.checklist
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "legacy.rcl.json"
+            payload = {
+                "header": {"collaudatore": "Mario", "reparto": "Collaudo", "data": "02/12/2026", "numero_commessa": "NC300"},
+                "map_count": 3,
+                "map_filter": "NC300",
+                "map_period_months": 12,
+                "map_file_path": "",
+                "map_source": "jarvis",
+                "items": [
+                    {"text": "Verifica pressione", "kind": "ANALYZER", "source": "Analyzer", "result": "Pass", "note": "OK"},
+                ],
+            }
+            project.write_text(json.dumps(payload), encoding="utf-8")
+            with mock.patch("collaudo_suite.checklist.app.QFileDialog.getOpenFileName", return_value=(str(project), "")), \
+                    mock.patch("collaudo_suite.checklist.app.QMessageBox.critical") as critical:
+                checklist.load_work()
+
+            critical.assert_not_called()
+            self.assertEqual(checklist.current_project_path, project)
+            self.assertEqual(checklist.operator_edit.text(), "Mario")
+            self.assertEqual(len(checklist.external_items), 1)
+            self.assertFalse(checklist._dirty)
+
+    def test_dirty_tracking_and_save_roundtrip_and_autosave_dir(self):
+        from collaudo_suite.checklist.app import COL_NOTE, COL_PASS
+        from collaudo_suite.control_exchange import ExternalControl
+
+        checklist = self.window.checklist
+        autosave_path = checklist._autosave_project_path()
+        self.assertNotIn("downloads", str(autosave_path).lower())
+        self.assertEqual(autosave_path.parent.name, "autosave")
+
+        checklist.add_external_controls([
+            ExternalControl(control="Verificare finecorsa", original="Finecorsa", ticket="500")
+        ])
+        checklist.refresh_preview()
+        self.assertTrue(checklist._dirty)
+
+        # Trova riga dato (salta riga intestazione sezione)
+        data_row = next(idx for idx, item_idx in enumerate(checklist.table_row_to_item_index) if item_idx is not None)
+        checklist._on_table_cell_clicked(data_row, COL_PASS)
+        self.assertTrue(checklist._is_result_cell_checked(data_row, COL_PASS))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "saved_work.rcl.json"
+            self.assertTrue(checklist._save_work_to(target, show_confirmation=False))
+            self.assertFalse(checklist._dirty)
+
+            note_item = checklist.table.item(data_row, COL_NOTE)
+            note_item.setText("Controllo ok")
+            self.assertTrue(checklist._dirty)
+
+    def test_analyzer_settings_persistence_and_control_suggestions(self):
+        from PySide6.QtCore import QSettings
+
+        from collaudo_suite.analyzer.app import AnalyzerWindow
+        from collaudo_suite.analyzer.models import AnalysisReport
+
+        self.assertEqual(AnalyzerWindow._suggest_control("- 1) Sensore pressione olio"), "Verificare: sensore pressione olio")
+        self.assertEqual(AnalyzerWindow._suggest_control("• verificare pressostato"), "Verificare pressostato")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ini_path = str(Path(tmp) / "analyzer_settings.ini")
+            with mock.patch(
+                "collaudo_suite.analyzer.app.QSettings",
+                side_effect=lambda *_args, **_kwargs: QSettings(ini_path, QSettings.Format.IniFormat),
+            ):
+                analyzer = AnalyzerWindow()
+                self.addCleanup(analyzer.deleteLater)
+                analyzer.txt_start.setText("20")
+                analyzer.spin_thresh.setValue(80)
+                analyzer._save_settings()
+                analyzer.settings.sync()
+
+                reloaded = AnalyzerWindow()
+                self.addCleanup(reloaded.deleteLater)
+                self.assertEqual(reloaded.txt_start.text(), "20")
+                self.assertEqual(reloaded.spin_thresh.value(), 80)
+
+                report = AnalysisReport(
+                    mode="no_keywords",
+                    summary=[{
+                        "CONCETTO PRINCIPALE DEL GRUPPO": "Allarme E32.0 pressione",
+                        "CONCETTO BREVE": "Allarme E32.0",
+                        "NUMERO DI OCCORRENZE": 4,
+                        "DATA PIU RECENTE": "2026-07-10",
+                        "CODICI_TECNICI": "E32.0",
+                    }],
+                )
+                reloaded._populate_controls_table(report)
+                self.assertEqual(reloaded.controls_table.rowCount(), 1)
+                self.assertEqual(reloaded.controls_table.item(0, 6).text(), "E32.0")
 
 
 if __name__ == "__main__":

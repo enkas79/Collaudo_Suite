@@ -77,12 +77,6 @@ Il valore predefinito e **1 anno**, per ridurre il rischio di restringere eccess
 Esempio: data collaudo `24/07/2026` e periodo `1 mese`.
 Sono ammessi i MAP dal `24/06/2026` al `24/07/2026`, inclusi. Un MAP del `25/07/2026` viene escluso perche successivo al collaudo.
 
-## Sorgente MAP JARVIS
-
-Nella scheda Checklist è possibile selezionare `JARVIS API` al posto del file Excel. La modalità API usa gli endpoint pubblici di ricerca ticket con un token locale avente il permesso `ticket.read`. Il codice viene letto dalla proprietà equivalente alla colonna `Commessa S Codice commerciale` del riepilogativo Excel. Il filtro `Commercial code` cerca il testo anche all'interno del codice: ad esempio `300` trova `NC30000068`.
-
-Il pulsante `Aggiorna MAP da JARVIS` crea una cache Excel locale con i ticket e le relative proprietà. Le anteprime successive leggono la cache, senza ripetere le chiamate API. Dopo il primo caricamento, agli avvii successivi la cache viene aggiornata automaticamente in background e mantiene anche le righe già presenti. Il token non viene inserito nei file lavoro `.rcl.json`; viene mantenuto nelle impostazioni locali dell'applicazione. Se il token non è configurato o JARVIS non è raggiungibile, la modalità Excel resta disponibile come alternativa.
-
 ## Installazione da sorgente
 
 ```bat

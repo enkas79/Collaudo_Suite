@@ -104,40 +104,60 @@ class ExcelDataLoader:
                     continue
                 sheet_names = [sheet]
 
+            wanted_cols = {self.target_col_idx}
+            if self.date_col_idx >= 0:
+                wanted_cols.add(self.date_col_idx)
+            period_start_iso = period_start.isoformat() if period_start is not None else None
+            period_end_iso = period_end.isoformat() if period_end is not None else None
+
             for sheet_name in sheet_names:
                 if self.stop_requested():
                     break
                 self.status(f"Lettura {file_name} / {sheet_name}...")
                 try:
-                    df = pd.read_excel(xls, sheet_name=sheet_name, header=None)
+                    df = pd.read_excel(
+                        xls,
+                        sheet_name=sheet_name,
+                        header=None,
+                        usecols=lambda c: c in wanted_cols,
+                    )
                 except Exception as exc:
                     self._warn(f"Errore lettura foglio '{sheet_name}' in {file_name}: {exc}")
+                    continue
+
+                if df.empty and self.target_col_idx not in df.columns:
+                    self._warn(
+                        f"Foglio '{sheet_name}' vuoto o colonna analisi {index_to_col(self.target_col_idx)} assente in {file_name}."
+                    )
                     continue
 
                 if df.empty:
                     self._warn(f"Foglio '{sheet_name}' vuoto in {file_name}.")
                     continue
 
-                if self.target_col_idx >= df.shape[1]:
+                if self.target_col_idx not in df.columns:
                     self._warn(
-                        f"Colonna analisi {index_to_col(self.target_col_idx)} assente in {file_name} / {sheet_name}; "
-                        f"disponibili {df.shape[1]} colonne."
+                        f"Colonna analisi {index_to_col(self.target_col_idx)} assente in {file_name} / {sheet_name}."
                     )
                     continue
 
-                date_col_available = self.date_col_idx >= 0 and self.date_col_idx < df.shape[1]
+                date_col_available = self.date_col_idx >= 0 and self.date_col_idx in df.columns
                 if self.date_col_idx >= 0 and not date_col_available:
                     self._warn(
                         f"Colonna data {index_to_col(self.date_col_idx)} assente in {file_name} / {sheet_name}; "
                         "analizzo comunque il testo senza data."
                     )
 
+                target_values = df[self.target_col_idx].tolist()
+                date_values = df[self.date_col_idx].tolist() if date_col_available else None
+                date_cache: dict[object, tuple[bool, str | None]] = {}
                 invalid_dates = 0
-                for row_idx in range(self.start_row_idx, df.shape[0]):
+
+                for row_idx in range(self.start_row_idx, len(target_values)):
                     if self.stop_requested():
                         break
 
-                    value = df.iat[row_idx, self.target_col_idx]
+                    value = target_values[row_idx]
                     if pd.isna(value):
                         continue
                     original = str(value).strip()
@@ -149,19 +169,34 @@ class ExcelDataLoader:
                         continue
 
                     date_iso = None
-                    if date_col_available:
-                        date_value = df.iat[row_idx, self.date_col_idx]
+                    if date_values is not None:
+                        date_value = date_values[row_idx]
                         if pd.notna(date_value):
-                            text_date = str(date_value).strip()
-                            dayfirst = not bool(re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}", text_date))
-                            parsed = pd.to_datetime(date_value, errors="coerce", dayfirst=dayfirst)
-                            if pd.notna(parsed):
-                                date_iso = parsed.strftime("%Y-%m-%d")
+                            try:
+                                cached = date_cache.get(date_value)
+                            except TypeError:
+                                cached = None
+                            if cached is not None:
+                                is_valid, date_iso = cached
+                                if not is_valid:
+                                    invalid_dates += 1
                             else:
-                                invalid_dates += 1
+                                text_date = str(date_value).strip()
+                                dayfirst = not bool(re.match(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}", text_date))
+                                parsed = pd.to_datetime(date_value, errors="coerce", dayfirst=dayfirst)
+                                if pd.notna(parsed):
+                                    date_iso = parsed.strftime("%Y-%m-%d")
+                                    entry = (True, date_iso)
+                                else:
+                                    invalid_dates += 1
+                                    entry = (False, None)
+                                try:
+                                    date_cache[date_value] = entry
+                                except TypeError:
+                                    pass
 
-                    if period_start is not None and period_end is not None and (
-                        date_iso is None or not (period_start.isoformat() <= date_iso <= period_end.isoformat())
+                    if period_start_iso is not None and period_end_iso is not None and (
+                        date_iso is None or not (period_start_iso <= date_iso <= period_end_iso)
                     ):
                         excluded_by_period += 1
                         continue

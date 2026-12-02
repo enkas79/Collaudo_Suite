@@ -55,7 +55,7 @@ jobs:
           --hidden-import collaudo_suite.checklist.data
           --add-data "collaudo_suite\checklist\data;collaudo_suite\checklist\data"
           --add-data "collaudo_suite\assets\Guida_operativa_Collaudo_Suite.pdf;collaudo_suite\assets"
-          --add-data "collaudo_suite\assets\app_icon.png;collaudo_suite\assets"
+          --add-data "collaudo_suite\assets\*.png;collaudo_suite\assets"
           --add-data "version.txt;."
           run_suite.py
       - name: Install NSIS
@@ -64,10 +64,18 @@ jobs:
           echo "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Build installer
         run: makensis /DVERSION=${{ needs.version.outputs.version }} packaging\windows\installer.nsi
+      - name: Generate SHA-256 checksum
+        shell: pwsh
+        run: |
+          $installer = "packaging/windows/CollaudoSuite-Setup-${{ needs.version.outputs.version }}.exe"
+          $hash = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  CollaudoSuite-Setup-${{ needs.version.outputs.version }}.exe" | Set-Content -Path "$installer.sha256" -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: packaging/windows/CollaudoSuite-Setup-${{ needs.version.outputs.version }}.exe
+          path: |
+            packaging/windows/CollaudoSuite-Setup-${{ needs.version.outputs.version }}.exe
+            packaging/windows/CollaudoSuite-Setup-${{ needs.version.outputs.version }}.exe.sha256
 
   release:
     needs: [version, build-windows]

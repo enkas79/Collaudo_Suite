@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import urllib.error
@@ -18,6 +20,7 @@ REQUEST_TIMEOUT = 6
 DOWNLOAD_TIMEOUT = 30
 DOWNLOAD_CHUNK_SIZE = 256 * 1024
 USER_AGENT = "CollaudoSuite-Updater"
+_SHA256_RE = re.compile(r"\b([a-fA-F0-9]{64})\b")
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,7 @@ class UpdateInfo:
     notes: str
     download_url: str
     release_url: str
+    sha256_url: str = ""
 
 
 def _parse_version(text: str) -> tuple[int, ...]:
@@ -49,6 +53,34 @@ def _pick_asset_url(assets: list[dict]) -> str:
     return ""
 
 
+def _pick_sha256_url(assets: list[dict], installer_url: str = "") -> str:
+    installer_name = installer_url.rstrip("/").rsplit("/", 1)[-1].lower() if installer_url else ""
+    fallback = ""
+    for asset in assets:
+        name = str(asset.get("name", "")).lower()
+        if name.endswith(".sha256"):
+            url = str(asset.get("browser_download_url", ""))
+            if installer_name and name == f"{installer_name}.sha256":
+                return url
+            if not fallback:
+                fallback = url
+    return fallback
+
+
+def _parse_sha256_digest(text: str) -> str:
+    match = _SHA256_RE.search(text or "")
+    if not match:
+        raise ValueError("File checksum SHA-256 non valido o vuoto.")
+    return match.group(1).lower()
+
+
+def _fetch_expected_sha256(url: str) -> str:
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        content = response.read(4096).decode("utf-8", errors="replace")
+    return _parse_sha256_digest(content)
+
+
 def fetch_latest_release() -> UpdateInfo | None:
     """Interroga le GitHub Releases per l'ultima versione pubblicata.
 
@@ -68,11 +100,13 @@ def fetch_latest_release() -> UpdateInfo | None:
         return None
 
     assets = payload.get("assets", []) or []
+    download_url = _pick_asset_url(assets)
     return UpdateInfo(
         version=tag.lstrip("vV"),
         notes=str(payload.get("body", "")).strip(),
-        download_url=_pick_asset_url(assets),
+        download_url=download_url,
         release_url=str(payload.get("html_url", "")),
+        sha256_url=_pick_sha256_url(assets, download_url),
     )
 
 
@@ -109,16 +143,27 @@ class UpdateDownloadWorker(QThread):
     download_finished = Signal(str)  # percorso del file scaricato
     download_failed = Signal(str)
 
-    def __init__(self, url: str, destination: Path, parent=None) -> None:
+    def __init__(
+        self,
+        url: str,
+        destination: Path,
+        parent=None,
+        *,
+        sha256_url: str = "",
+        expected_sha256: str = "",
+    ) -> None:
         super().__init__(parent)
         self._url = url
         self._destination = destination
+        self._sha256_url = sha256_url
+        self._expected_sha256 = expected_sha256
 
     def run(self) -> None:
         partial = self._destination.with_name(self._destination.name + ".part")
         try:
             self._destination.parent.mkdir(parents=True, exist_ok=True)
             request = urllib.request.Request(self._url, headers={"User-Agent": USER_AGENT})
+            hasher = hashlib.sha256()
             with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response:
                 total = int(response.headers.get("Content-Length") or 0)
                 received = 0
@@ -130,10 +175,22 @@ class UpdateDownloadWorker(QThread):
                         if not chunk:
                             break
                         handle.write(chunk)
+                        hasher.update(chunk)
                         received += len(chunk)
                         self.progress.emit(received, total)
             if total and received != total:
                 raise OSError(f"Download incompleto: ricevuti {received} byte su {total}.")
+
+            expected = self._expected_sha256.strip().lower()
+            if not expected and self._sha256_url:
+                expected = _fetch_expected_sha256(self._sha256_url)
+            if expected:
+                actual = hasher.hexdigest().lower()
+                if actual != expected:
+                    raise ValueError(
+                        f"Verifica integrità SHA-256 non riuscita (atteso {expected[:12]}..., ottenuto {actual[:12]}...)."
+                    )
+
             os.replace(partial, self._destination)
         except Exception as exc:  # rete, disco o annullamento: mai crash della GUI
             try:

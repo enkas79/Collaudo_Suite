@@ -163,6 +163,7 @@ class ExcelAnalyzer:
                     "TESTO TROVATO": record.original_text,
                     "DATA": record.date_iso or "N/D",
                     "SCORE_KEYWORD": round(score, 1),
+                    "CODICI_TECNICI": ", ".join(sorted(record.technical_codes)),
                 }
                 hits.append(row)
                 self.log(f"{record.file_name} | {record.sheet} | {record.cell}: {record.original_text}\n")
@@ -205,7 +206,6 @@ class ExcelAnalyzer:
             self.log(f"Coppie candidate stimate: {pair_total}\n")
 
         uf = UnionFind(total_records)
-        edge_scores: dict[tuple[int, int], float] = {}
         compared = 0
         accepted = 0
 
@@ -227,7 +227,6 @@ class ExcelAnalyzer:
             compared += 1
             if score >= params.threshold:
                 uf.union(i, j)
-                edge_scores[(i, j)] = score
                 accepted += 1
 
             if compared % 500 == 0:
@@ -239,34 +238,33 @@ class ExcelAnalyzer:
                 self.status(f"Confrontate {compared} coppie, accettate {accepted}")
 
         self.status("Costruzione gruppi...")
-        groups = [idxs for idxs in uf.groups().values() if len(idxs) >= params.min_occurrences]
-        groups.sort(key=len, reverse=True)
+        raw_groups = [idxs for idxs in uf.groups().values() if len(idxs) >= params.min_occurrences]
+        refined_groups: list[tuple[int, list[tuple[int, float]]]] = []
+        for indexes in raw_groups:
+            self._check_stop()
+            representative_index = self._choose_medoid(indexes, records, params.algorithm)
+            coherent_members = self._filter_coherent_members(
+                indexes, records, representative_index, params.algorithm, params.threshold
+            )
+            if len(coherent_members) >= params.min_occurrences:
+                refined_groups.append((representative_index, coherent_members))
+        refined_groups.sort(key=lambda item: len(item[1]), reverse=True)
 
         summary: list[dict[str, object]] = []
         detail: list[dict[str, object]] = []
 
-        for group_number, indexes in enumerate(groups, start=1):
+        for group_number, (representative_index, coherent_members) in enumerate(refined_groups, start=1):
             self._check_stop()
-            group_records = [records[idx] for idx in indexes]
-            representative_index = self._choose_medoid(indexes, records, params.algorithm)
+            group_records = [records[idx] for idx, _ in coherent_members]
             representative = records[representative_index]
             latest_date = self._latest_date(group_records)
             file_count = len({r.file_name for r in group_records})
             sheet_count = len({r.sheet for r in group_records})
+            technical_codes = ", ".join(sorted({code for r in group_records for code in r.technical_codes}))
 
             scores_vs_rep: list[float] = []
-            for idx in indexes:
+            for idx, score in coherent_members:
                 record = records[idx]
-                if idx == representative_index:
-                    score = 100.0
-                else:
-                    score = calculate_similarity(
-                        representative.normalized_text,
-                        record.normalized_text,
-                        representative.tokens,
-                        record.tokens,
-                        params.algorithm,
-                    )
                 scores_vs_rep.append(score)
                 detail.append(
                     {
@@ -287,16 +285,17 @@ class ExcelAnalyzer:
                 "ID_GRUPPO": group_number,
                 "CONCETTO PRINCIPALE DEL GRUPPO": representative.original_text,
                 "CONCETTO BREVE": short_label(representative.original_text),
-                "NUMERO DI OCCORRENZE": len(indexes),
+                "NUMERO DI OCCORRENZE": len(coherent_members),
                 "DATA PIU RECENTE": latest_date or "N/D",
                 "FILE COINVOLTI": file_count,
                 "FOGLI COINVOLTI": sheet_count,
                 "SCORE MEDIO VS RAPPRESENTANTE": round(mean(scores_vs_rep), 1) if scores_vs_rep else 0,
+                "CODICI_TECNICI": technical_codes,
             }
             summary.append(row)
             self.log(
                 f"GRUPPO {group_number}: {row['CONCETTO PRINCIPALE DEL GRUPPO']}\n"
-                f"  Occorrenze: {len(indexes)} | Data piu recente: {row['DATA PIU RECENTE']} | "
+                f"  Occorrenze: {len(coherent_members)} | Data piu recente: {row['DATA PIU RECENTE']} | "
                 f"Score medio: {row['SCORE MEDIO VS RAPPRESENTANTE']}\n\n"
             )
 
@@ -319,6 +318,34 @@ class ExcelAnalyzer:
             warnings=self.warnings.copy(),
             errors=self.errors.copy(),
         )
+
+    @staticmethod
+    def _filter_coherent_members(
+        indexes: list[int],
+        records: list[RowRecord],
+        representative_index: int,
+        algorithm: str,
+        threshold: float,
+    ) -> list[tuple[int, float]]:
+        """Mantiene i membri coerenti con il rappresentante, evitando catene spurie."""
+        min_cohesion = max(20.0, threshold * 0.6)
+        representative = records[representative_index]
+        coherent: list[tuple[int, float]] = []
+        for idx in indexes:
+            if idx == representative_index:
+                coherent.append((idx, 100.0))
+                continue
+            record = records[idx]
+            score = calculate_similarity(
+                representative.normalized_text,
+                record.normalized_text,
+                representative.tokens,
+                record.tokens,
+                algorithm,
+            )
+            if score >= min_cohesion:
+                coherent.append((idx, score))
+        return coherent
 
     @staticmethod
     def _latest_date(records: list[RowRecord]) -> str | None:

@@ -6,6 +6,9 @@ correzioni grafiche restano coerenti tra Home, Analyzer e Checklist.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 from PySide6.QtWidgets import QComboBox, QStyledItemDelegate
 
 # Palette condivisa (contrasti verificati WCAG AA per il testo sui rispettivi sfondi).
@@ -14,6 +17,23 @@ SIDEBAR_FIELD_BG = "#34495e"
 SIDEBAR_FIELD_BORDER = "#60758a"
 ACCENT_BLUE = "#2878a8"
 TEXT_ON_DARK = "#ffffff"
+
+
+def _asset_url(filename: str) -> str:
+    """Restituisce il percorso POSIX dell'asset per le regole QSS ``url(...)``."""
+    local = Path(__file__).resolve().parent / "assets" / filename
+    if local.is_file():
+        return local.as_posix()
+    bundle_root = getattr(sys, "_MEIPASS", None)
+    if bundle_root:
+        bundled = Path(bundle_root) / "collaudo_suite" / "assets" / filename
+        if bundled.is_file():
+            return bundled.as_posix()
+    return local.as_posix()
+
+
+_SPIN_UP_URL = _asset_url("spin_up.png")
+_SPIN_DOWN_URL = _asset_url("spin_down.png")
 
 SUITE_QSS = """
 QMainWindow { background: #f4f6f8; }
@@ -51,10 +71,45 @@ QMainWindow {{ background: #f5f6fa; }}
     min-height: 28px; padding: 4px 8px; border: 1px solid {SIDEBAR_FIELD_BORDER}; border-radius: 4px;
     background: {SIDEBAR_FIELD_BG}; color: {TEXT_ON_DARK};
 }}
+#sidebar QSpinBox {{
+    padding: 0 2px 0 6px;
+}}
 /* Il QLineEdit interno allo spinbox eredita la regola QLineEdit (padding, bordo, min-height) e schiaccia il testo: lo azzero. */
 #sidebar QSpinBox QLineEdit {{
     min-height: 0; padding: 0; margin: 0; border: none; background: transparent; color: {TEXT_ON_DARK};
     selection-background-color: {ACCENT_BLUE}; selection-color: {TEXT_ON_DARK};
+}}
+/* Pulsanti su/giu espliciti ad alto contrasto: senza ::up-arrow/::down-arrow QSS su sfondo scuro disegna punti quasi invisibili. */
+#sidebar QSpinBox::up-button, #sidebar QSpinBox::down-button {{
+    subcontrol-origin: border;
+    width: 22px;
+    background: #405a73;
+    border-left: 1px solid {SIDEBAR_FIELD_BORDER};
+}}
+#sidebar QSpinBox::up-button {{
+    subcontrol-position: top right;
+    border-top-right-radius: 3px;
+    border-bottom: 1px solid {SIDEBAR_FIELD_BORDER};
+}}
+#sidebar QSpinBox::down-button {{
+    subcontrol-position: bottom right;
+    border-bottom-right-radius: 3px;
+}}
+#sidebar QSpinBox::up-button:hover, #sidebar QSpinBox::down-button:hover {{
+    background: #4d6d8b;
+}}
+#sidebar QSpinBox::up-button:pressed, #sidebar QSpinBox::down-button:pressed {{
+    background: {ACCENT_BLUE};
+}}
+#sidebar QSpinBox::up-arrow {{
+    image: url("{_SPIN_UP_URL}");
+    width: 10px;
+    height: 8px;
+}}
+#sidebar QSpinBox::down-arrow {{
+    image: url("{_SPIN_DOWN_URL}");
+    width: 10px;
+    height: 8px;
 }}
 #sidebar QComboBox QAbstractItemView {{
     background: {SIDEBAR_FIELD_BG}; color: {TEXT_ON_DARK};

@@ -167,21 +167,12 @@ class SuiteHelpDialog(QDialog):
           <li>Imposta il numero di segnalazioni da estrarre (predefinito 3); usa <b>0</b> per non aggiungere MAP.</li>
           <li>Scegli il filtro Commercial code: per esempio <b>NC300</b>, <b>GENYA</b>, <b>TRINITY</b>, <b>Tutti</b>, oppure digita una stringa personalizzata. La corrispondenza e per inclusione nel valore del codice commerciale: <code>300</code> trova, ad esempio, <code>NC30000068</code>. Non filtra per titolo o numero ticket.</li>
           <li>Scegli il periodo di 1, 3, 6 o 12 mesi. Il riferimento e la <b>Data</b> del collaudo (non necessariamente oggi). Gli estremi sono inclusi: il limite iniziale si calcola a mesi di calendario e il giorno del collaudo e incluso. Le righe successive alla data di collaudo e le righe senza data valida sono escluse.</li>
-          <li>Imposta la sorgente MAP. Con <b>File Excel</b>, premi <b>Sfoglia...</b> e seleziona il riepilogativo; se il percorso e vuoto viene usato il file MAP interno, se presente. Sono riconosciute intestazioni equivalenti a <code>Titolo</code>, <code>Commessa S Codice commerciale</code> e <code>Numero Ticket</code>, oltre a vari nomi per la data (ad esempio <code>Last Modify</code>, <code>Data ultima modifica</code>, <code>Created Date</code> o <code>Data ticket</code>).</li>
-          <li>Le righe vengono filtrate per stato non escluso, titolo, data e codice commerciale; i duplicati vengono eliminati e il numero richiesto e campionato casualmente dal pool residuo. Ogni aggiornamento puo quindi restituire MAP diversi. Il riepilogo sopra la tabella riporta dimensione del pool, filtro, periodo, sorgente ed eventuali avvisi.</li>
+          <li>Premi <b>Sfoglia...</b> e seleziona il riepilogativo Excel; se il percorso e vuoto viene usato il file MAP interno, se presente. Sono riconosciute intestazioni equivalenti a <code>Titolo</code>, <code>Commessa S Codice commerciale</code> e <code>Numero Ticket</code>, oltre a vari nomi per la data (ad esempio <code>Last Modify</code>, <code>Data ultima modifica</code>, <code>Created Date</code> o <code>Data ticket</code>).</li>
+          <li>Le righe vengono filtrate per stato non escluso, titolo, data e codice commerciale; i duplicati vengono eliminati e il numero richiesto e campionato casualmente dal pool residuo. Ogni aggiornamento puo quindi restituire MAP diversi. Il riepilogo sopra la tabella riporta dimensione del pool, filtro, periodo, file usato ed eventuali avvisi.</li>
         </ol>
-
-        <h3>Usare JARVIS API</h3>
-        <ol>
-          <li>Seleziona <b>JARVIS API</b> come sorgente.</li>
-          <li>Inserisci un token JARVIS autorizzato alla lettura ticket (<code>ticket.read</code>). Il campo e mascherato; il token resta nelle impostazioni locali dell'utente e non viene incluso nel file lavoro.</li>
-          <li>Premi <b>Aggiorna MAP da JARVIS</b>. La sincronizzazione cerca i ticket MAP e legge il valore della proprieta corrispondente a <b>Commessa S Codice commerciale</b> (non identificativi interni opachi come <code>DatasetElement_...</code>).</li>
-          <li>La suite crea/aggiorna una cache Excel locale e poi usa la stessa procedura di filtro e campionamento della sorgente Excel. Se la cache e gia presente, agli avvii successivi puo essere aggiornata automaticamente in background.</li>
-        </ol>
-        <div class="warn"><b>Se la sincronizzazione fallisce:</b> controlla token/permesso, connessione e messaggio di errore. Se Windows segnala accesso negato durante la sostituzione della cache, chiudi eventuali Excel che tengono aperto il file e riprova; se il file resta bloccato, la suite usa un percorso cache alternativo versionato. La sorgente File Excel rimane utilizzabile.</div>
 
         <h3>Scaricare manualmente il file MAP da JARVIS</h3>
-        <p>Se non usi la sorgente JARVIS API, puoi scaricare manualmente il riepilogativo Excel direttamente da JARVIS.</p>
+        <p>Puoi scaricare manualmente il riepilogativo Excel direttamente da JARVIS:</p>
         <ol>
           <li>Apri <b>Ticketing &gt; Ricevuti</b>.</li>
           <li>Apri il pannello <b>Filtra</b> e collega le condizioni con <b>AND</b>.</li>
@@ -190,7 +181,7 @@ class SuiteHelpDialog(QDialog):
           <li>Imposta <b>Ticket - Modello ticket</b> su <b>Uno tra</b> e scegli <b>Segnalazione MAP</b>.</li>
           <li>Applica i filtri e verifica il codice commerciale e il numero dei risultati.</li>
           <li>Apri il menu con i tre puntini in alto a destra, scegli <b>Esporta</b> e salva il risultato in formato Excel.</li>
-          <li>Usa un nome descrittivo, ad esempio <code>MAP_NC300_2026-10-07.xlsx</code>, quindi seleziona il file nella sorgente <b>File Excel</b> della Checklist.</li>
+          <li>Usa un nome descrittivo, ad esempio <code>MAP_NC300_2026-10-07.xlsx</code>, quindi seleziona il file nella sezione <b>File MAP riepilogativo</b> della Checklist.</li>
         </ol>
         <p><b>Sequenza visuale JARVIS:</b></p>
         <img src="jarvis_map_01.png" alt="JARVIS - ricerca documentale" />
@@ -213,7 +204,7 @@ class SuiteHelpDialog(QDialog):
 
         <h2>Ticket e aggiornamento dell'elenco</h2>
         <p>Il numero nella colonna <b>Ticket</b> e un collegamento: un clic apre il ticket JARVIS nel browser predefinito. Se dopo <b>Estrai / Aggiorna anteprima</b> cambia l'elenco o l'ordine, clicca il numero nella riga desiderata: il collegamento e associato alla cella del ticket visualizzata, non alla posizione precedente nella lista. Se non si apre, controlla che il browser sia configurato e che JARVIS sia raggiungibile; verifica il ticket dalla sua pagina e riprova.</p>
-        <p>La tabella e divisa in sezioni <b>SEGNALAZIONI MAP</b> e <b>CONTROLLI IMPORTATI DA ANALYZER</b>. L'aggiornamento MAP rigenera il campione MAP; cerca di preservare gli esiti e le note associandoli ai controlli che restano nel nuovo elenco. Prima di cambiare filtri o sorgente, salva il lavoro se i risultati inseriti devono essere conservati.</p>
+        <p>La tabella e divisa in sezioni <b>SEGNALAZIONI MAP</b> e <b>CONTROLLI IMPORTATI DA ANALYZER</b>. L'aggiornamento MAP rigenera il campione MAP; cerca di preservare gli esiti e le note associandoli ai controlli che restano nel nuovo elenco. Prima di cambiare filtri o file MAP, salva il lavoro se i risultati inseriti devono essere conservati.</p>
 
         <h2>Importare e gestire controlli Analyzer</h2>
         <p>Il trasferimento diretto da Analyzer e preferibile per la sessione in corso. In alternativa usa <b>Importa...</b> per selezionare un file Excel, CSV o JSON con i controlli. <b>Svuota</b> rimuove il gruppo Analyzer dalla checklist corrente. Controlla sempre numero e testo dei controlli importati prima di generare il documento finale.</p>
@@ -233,7 +224,7 @@ class SuiteHelpDialog(QDialog):
           <li>dati di intestazione;</li>
           <li>controlli MAP e Analyzer;</li>
           <li>ticket;</li>
-          <li>codice/filtro e periodo MAP, percorso della sorgente e dati dei controlli importati;</li>
+          <li>codice/filtro e periodo MAP, percorso del file MAP e dati dei controlli importati;</li>
           <li>esiti Pass/No pass;</li>
           <li>note.</li>
         </ul>
@@ -272,11 +263,9 @@ class SuiteHelpDialog(QDialog):
 
         <h2>Risoluzione dei problemi</h2>
         <table><tr><th>Sintomo</th><th>Controllo / soluzione</th></tr>
-          <tr><td>Nessun MAP estratto</td><td>Controlla numero richiesto, codice commerciale, data collaudo, periodo e sorgente. Il riepilogo indica quanti record sono entrati nel pool. Con Excel verifica intestazioni e colonna data; date future e non valide sono escluse.</td></tr>
+          <tr><td>Nessun MAP estratto</td><td>Controlla numero richiesto, codice commerciale, data collaudo, periodo e file MAP selezionato. Il riepilogo indica quanti record sono entrati nel pool. Verifica intestazioni e colonna data del file Excel; date future e non valide sono escluse.</td></tr>
           <tr><td>Filtro MAP senza risultati</td><td>Usa temporaneamente <b>Tutti</b>, poi confronta il valore effettivo della colonna <b>Commessa S Codice commerciale</b>. Il filtro e una sottostringa: deve comparire nel codice.</td></tr>
           <tr><td>Ticket JARVIS non si apre</td><td>Riprova dopo l'aggiornamento della lista cliccando il numero ticket nella riga corretta. Verifica connessione, browser predefinito e accesso JARVIS.</td></tr>
-          <tr><td>Token non accettato / sync fallita</td><td>Verifica che sia un token valido con <code>ticket.read</code>; controlla rete e messaggio di errore. Puoi passare temporaneamente alla sorgente File Excel.</td></tr>
-          <tr><td>Errore accesso negato sulla cache</td><td>Chiudi il file cache aperto in Excel e ripeti la sincronizzazione. Non eliminare la cache mentre la suite e in esecuzione; il percorso alternativo puo comparire dopo una sostituzione bloccata.</td></tr>
           <tr><td>Modifiche o esiti non ritrovati</td><td>Apri il file lavoro salvato piu recente. Controlla il nome/percorso indicato dopo il salvataggio e verifica che non sia stato aperto un altro lavoro.</td></tr>
           <tr><td>PDF incompleto o non aggiornato</td><td>Completa la checklist, salva il lavoro, esporta un nuovo PDF e apri il file appena creato. Prima di distribuire il PDF, verifica intestazione, tutte le pagine, esiti e note.</td></tr>
         </table>

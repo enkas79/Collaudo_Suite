@@ -7,7 +7,7 @@ from pathlib import Path
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt, QStandardPaths, Signal
+from PySide6.QtCore import QObject, QSettings, Qt, QStandardPaths, QThread, Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -44,16 +44,42 @@ from .worker import AnalysisWorker
 
 from ..pdf_viewer import show_guide_pdf
 from ..styles import ANALYZER_QSS, enable_styled_combo_popup
+
+
+class ReportExportWorker(QObject):
+    """Esporta il report di Analyzer fuori dal thread della GUI."""
+
+    finished = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, report: AnalysisReport, path: str, selected_filter: str) -> None:
+        super().__init__()
+        self.report = report
+        self.path = path
+        self.selected_filter = selected_filter
+
+    def run(self) -> None:
+        try:
+            saved_paths = export_report(self.report, self.path, self.selected_filter)
+            self.finished.emit(saved_paths)
+        except Exception as exc:
+            self.failed.emit(str(exc))
+
+
 class AnalyzerWindow(QMainWindow):
     controls_ready = Signal(object)
-    SIDEBAR_WIDTH = 410
+    SIDEBAR_WIDTH = 385
 
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("Analyzer anomalie")
+        self.settings = QSettings("CollaudoTools", "Collaudo Suite - Analyzer")
         self.selected_files: list[str] = []
         self.analysis_report: AnalysisReport | None = None
         self.worker: AnalysisWorker | None = None
+        self._export_thread: QThread | None = None
+        self._export_worker: ReportExportWorker | None = None
+        self._last_dir: str = ""
         self.canvas: FigureCanvasQTAgg | None = None
 
         central = QWidget()
@@ -270,6 +296,7 @@ class AnalyzerWindow(QMainWindow):
         root.addWidget(self.sidebar)
         root.addWidget(content, 1)
         self.apply_stylesheet()
+        self._load_settings()
 
     @staticmethod
     def _section_label(text: str) -> QLabel:
@@ -303,13 +330,82 @@ class AnalyzerWindow(QMainWindow):
     def _toggle_sheet_field(self) -> None:
         self.txt_sheet.setEnabled(not self.chk_all_sheets.isChecked())
 
+    def _load_settings(self) -> None:
+        self.txt_start.setText(str(self.settings.value("start_cell", "14")))
+        self.txt_col.setText(str(self.settings.value("target_col", "B")))
+        self.txt_date.setText(str(self.settings.value("date_col", "E")))
+        self.txt_sheet.setText(str(self.settings.value("sheet_name", "Punti Aperti")))
+        all_sheets_val = self.settings.value("analyze_all_sheets", False)
+        all_sheets = (
+            all_sheets_val
+            if isinstance(all_sheets_val, bool)
+            else str(all_sheets_val).lower() in {"true", "1", "yes"}
+        )
+        self.chk_all_sheets.setChecked(all_sheets)
+        self._toggle_sheet_field()
+
+        stemming_val = self.settings.value("stemming", True)
+        stemming = (
+            stemming_val
+            if isinstance(stemming_val, bool)
+            else str(stemming_val).lower() in {"true", "1", "yes"}
+        )
+        self.chk_stem.setChecked(stemming)
+
+        try:
+            saved_period = int(self.settings.value("period_months", 12))
+        except (TypeError, ValueError):
+            saved_period = 12
+        period_idx = self.combo_period.findData(saved_period)
+        if period_idx >= 0:
+            self.combo_period.setCurrentIndex(period_idx)
+
+        saved_algo = str(self.settings.value("algorithm", "combinato"))
+        algo_idx = self.combo_algo.findData(saved_algo)
+        if algo_idx >= 0:
+            self.combo_algo.setCurrentIndex(algo_idx)
+
+        for key, spin, default in (
+            ("keyword_threshold", self.spin_keyword_threshold, 70),
+            ("threshold", self.spin_thresh, 70),
+            ("min_occurrences", self.spin_occ, 3),
+            ("exhaustive_limit", self.spin_exhaustive, 1800),
+            ("max_bucket_size", self.spin_bucket, 900),
+        ):
+            try:
+                spin.setValue(int(self.settings.value(key, default)))
+            except (TypeError, ValueError):
+                spin.setValue(default)
+
+        self._last_dir = str(self.settings.value("last_dir", ""))
+
+    def _save_settings(self) -> None:
+        self.settings.setValue("start_cell", self.txt_start.text().strip() or "14")
+        self.settings.setValue("target_col", self.txt_col.text().strip() or "B")
+        self.settings.setValue("date_col", self.txt_date.text().strip())
+        self.settings.setValue("sheet_name", self.txt_sheet.text().strip() or "Punti Aperti")
+        self.settings.setValue("analyze_all_sheets", self.chk_all_sheets.isChecked())
+        self.settings.setValue("stemming", self.chk_stem.isChecked())
+        period_data = self.combo_period.currentData()
+        self.settings.setValue("period_months", int(period_data if period_data is not None else 12))
+        self.settings.setValue("algorithm", str(self.combo_algo.currentData() or "combinato"))
+        self.settings.setValue("keyword_threshold", self.spin_keyword_threshold.value())
+        self.settings.setValue("threshold", self.spin_thresh.value())
+        self.settings.setValue("min_occurrences", self.spin_occ.value())
+        self.settings.setValue("exhaustive_limit", self.spin_exhaustive.value())
+        self.settings.setValue("max_bucket_size", self.spin_bucket.value())
+        self.settings.setValue("last_dir", self._last_dir)
+
     def show_help(self) -> None:
         show_guide_pdf(self)
 
     def select_files(self) -> None:
-        files, _ = QFileDialog.getOpenFileNames(self, "Apri Excel", "", "Excel (*.xlsx *.xlsm *.xls)")
+        start_dir = self._last_dir if self._last_dir and Path(self._last_dir).exists() else ""
+        files, _ = QFileDialog.getOpenFileNames(self, "Apri Excel", start_dir, "Excel (*.xlsx *.xlsm *.xls)")
         if not files:
             return
+        self._last_dir = str(Path(files[0]).parent)
+        self._save_settings()
         self.selected_files = files
         names = [os.path.basename(path) for path in files[:3]]
         extra = "" if len(files) <= 3 else f" (+{len(files) - 3})"
@@ -338,6 +434,9 @@ class AnalyzerWindow(QMainWindow):
         if not self.selected_files:
             QMessageBox.warning(self, "File mancanti", "Seleziona almeno un file Excel.")
             return
+        if self.worker is not None and self.worker.isRunning():
+            return
+        self._save_settings()
         self.btn_analyze.setEnabled(False)
         self.btn_stop.setEnabled(True)
         self.btn_export.setEnabled(False)
@@ -356,13 +455,21 @@ class AnalyzerWindow(QMainWindow):
             QMessageBox.critical(self, "Parametri non validi", str(exc))
             return
 
-        self.worker = AnalysisWorker(params)
-        self.worker.log_message.connect(self._append_log)
-        self.worker.progress_update.connect(self.pbar.setValue)
-        self.worker.status_update.connect(self.lbl_status.setText)
-        self.worker.analysis_finished.connect(self.on_finished)
-        self.worker.error_occurred.connect(self.on_error)
-        self.worker.start()
+        worker = AnalysisWorker(params)
+        worker.log_message.connect(self._append_log)
+        worker.progress_update.connect(self.pbar.setValue)
+        worker.status_update.connect(self.lbl_status.setText)
+        worker.analysis_finished.connect(self.on_finished)
+        worker.error_occurred.connect(self.on_error)
+        worker.finished.connect(self._on_analysis_worker_finished)
+        self.worker = worker
+        worker.start()
+
+    def _on_analysis_worker_finished(self) -> None:
+        worker = self.worker
+        self.worker = None
+        if worker is not None:
+            worker.deleteLater()
 
     def _append_log(self, message: str) -> None:
         self.txt_out.insertPlainText(message)
@@ -428,29 +535,37 @@ class AnalyzerWindow(QMainWindow):
     @staticmethod
     def _suggest_control(original: str) -> str:
         text = re.sub(r"\s+", " ", str(original or "")).strip()
+        text = re.sub(r"^(?:(?:[-•*\u2022]+|\d+[.)]+)\s*)+", "", text).strip()
         if not text:
             return ""
         lowered = text.casefold()
-        action_starts = ("verific", "controll", "accert", "esegu", "misur", "prov", "impost", "registr")
+        action_starts = ("verific", "controll", "accert", "esegu", "misur", "prov", "impost", "registr", "ispezion", "test")
         if lowered.startswith(action_starts):
             return text[0].upper() + text[1:]
-        return f"Verificare: {text}"
+        cleaned = text[0].lower() + text[1:] if len(text) > 1 and text[0].isupper() and not text[:2].isupper() else text
+        return f"Verificare: {cleaned}"
 
     def _populate_controls_table(self, report: AnalysisReport) -> None:
-        rows: list[tuple[str, int, str]] = []
+        rows: list[tuple[str, int, str, str]] = []
         if report.mode == "no_keywords":
             for row in report.summary:
                 rows.append((
                     str(row.get("CONCETTO PRINCIPALE DEL GRUPPO", "")),
                     int(row.get("NUMERO DI OCCORRENZE", 1) or 1),
                     str(row.get("DATA PIU RECENTE", "")),
+                    str(row.get("CODICI_TECNICI", "")),
                 ))
         elif report.mode == "with_keywords":
             for row in report.summary:
-                rows.append((str(row.get("TESTO TROVATO", "")), 1, str(row.get("DATA", ""))))
+                rows.append((
+                    str(row.get("TESTO TROVATO", "")),
+                    1,
+                    str(row.get("DATA", "")),
+                    str(row.get("CODICI_TECNICI", "")),
+                ))
 
         self.controls_table.setRowCount(len(rows))
-        for index, (original, occurrences, latest_date) in enumerate(rows):
+        for index, (original, occurrences, latest_date, technical_codes) in enumerate(rows):
             use_item = QTableWidgetItem("")
             use_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
             use_item.setCheckState(Qt.CheckState.Checked)
@@ -466,7 +581,7 @@ class AnalyzerWindow(QMainWindow):
             self.controls_table.setItem(index, 3, occ_item)
             self.controls_table.setItem(index, 4, QTableWidgetItem(latest_date))
             self.controls_table.setItem(index, 5, QTableWidgetItem(""))
-            self.controls_table.setItem(index, 6, QTableWidgetItem(""))
+            self.controls_table.setItem(index, 6, QTableWidgetItem(technical_codes))
             self.controls_table.setItem(index, 7, QTableWidgetItem(""))
         self.controls_table.resizeRowsToContents()
 
@@ -508,17 +623,65 @@ class AnalyzerWindow(QMainWindow):
     def export_analysis_report(self) -> None:
         if not self.analysis_report:
             return
+        if self._export_thread is not None:
+            QMessageBox.information(self, "Export in corso", "Un'esportazione del report è già in corso, attendere.")
+            return
+        start_dir = self._last_dir if self._last_dir and Path(self._last_dir).exists() else str(self._downloads_dir())
         path, selected_filter = QFileDialog.getSaveFileName(
-            self, "Salva report", str(self._downloads_dir() / "Report_Analisi"),
+            self, "Salva report", str(Path(start_dir) / "Report_Analisi"),
             "Excel (*.xlsx);;Word (*.docx);;Text (*.txt);;CSV (*.csv)",
         )
         if not path:
             return
-        try:
-            saved_paths = export_report(self.analysis_report, path, selected_filter)
-            QMessageBox.information(self, "Export completato", "File salvati:\n" + "\n".join(saved_paths))
-        except Exception as exc:
-            QMessageBox.critical(self, "Errore export", str(exc))
+        self._last_dir = str(Path(path).parent)
+        self._save_settings()
+        self._start_report_export(self.analysis_report, path, selected_filter)
+
+    def _start_report_export(self, report: AnalysisReport, path: str, selected_filter: str) -> None:
+        worker = ReportExportWorker(report, path, selected_filter)
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        worker.finished.connect(self._on_export_finished)
+        worker.failed.connect(self._on_export_failed)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.started.connect(worker.run)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._on_export_thread_finished)
+        self._export_thread = thread
+        self._export_worker = worker
+        self.btn_export.setEnabled(False)
+        self.lbl_status.setText("Esportazione report in corso...")
+        QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
+        thread.start()
+
+    def _on_export_finished(self, saved_paths: object) -> None:
+        paths = [str(p) for p in saved_paths]
+        self.lbl_status.setText("Report esportato.")
+        QMessageBox.information(self, "Export completato", "File salvati:\n" + "\n".join(paths))
+
+    def _on_export_failed(self, message: str) -> None:
+        self.lbl_status.setText("Errore esportazione.")
+        QMessageBox.critical(self, "Errore export", message)
+
+    def _on_export_thread_finished(self) -> None:
+        QApplication.restoreOverrideCursor()
+        self.btn_export.setEnabled(
+            bool(
+                self.analysis_report
+                and (
+                    self.analysis_report.has_results
+                    or self.analysis_report.metadata
+                    or self.analysis_report.warnings
+                    or self.analysis_report.errors
+                )
+            )
+        )
+        thread = self._export_thread
+        self._export_thread = None
+        self._export_worker = None
+        if thread is not None:
+            thread.deleteLater()
 
     def send_controls_to_checklist(self) -> None:
         controls = self.selected_controls()
@@ -532,10 +695,17 @@ class AnalyzerWindow(QMainWindow):
         location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
         return Path(location) if location else Path.home() / "Downloads"
 
-    def closeEvent(self, event) -> None:  # noqa: N802
-        if self.worker and self.worker.isRunning():
+    def wait_for_background_tasks(self, timeout_ms: int = 5000) -> None:
+        if self.worker is not None and self.worker.isRunning():
             self.worker.stop()
-            self.worker.wait(1500)
+            self.worker.wait(timeout_ms)
+        if self._export_thread is not None and self._export_thread.isRunning():
+            self._export_thread.quit()
+            self._export_thread.wait(timeout_ms)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._save_settings()
+        self.wait_for_background_tasks(1500)
         event.accept()
 
     def apply_stylesheet(self) -> None:

@@ -318,7 +318,12 @@ class SuiteMainWindow(QMainWindow):
         if self._download_worker is not None:
             return
         destination = installer_download_path(info)
-        worker = UpdateDownloadWorker(info.download_url, destination, self)
+        worker = UpdateDownloadWorker(
+            info.download_url,
+            destination,
+            self,
+            sha256_url=info.sha256_url,
+        )
         progress = QProgressDialog(f"Download della versione {info.version} in corso...", "Annulla", 0, 0, self)
         progress.setWindowTitle("Aggiornamento")
         progress.setWindowModality(Qt.WindowModality.WindowModal)
@@ -450,9 +455,8 @@ class SuiteMainWindow(QMainWindow):
         self.checklist.autosave_on_exit()
         self.checklist._save_settings()
         self.checklist.wait_for_background_tasks()
-        if self.analyzer.worker and self.analyzer.worker.isRunning():
-            self.analyzer.worker.stop()
-            self.analyzer.worker.wait(1500)
+        self.analyzer._save_settings()
+        self.analyzer.wait_for_background_tasks(1500)
         if self._update_worker is not None and self._update_worker.isRunning():
             self._update_worker.wait(4000)
         if self._download_worker is not None and self._download_worker.isRunning():

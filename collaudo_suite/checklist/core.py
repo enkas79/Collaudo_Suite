@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import calendar
-import csv
 from functools import lru_cache
 import random
 import re
@@ -10,63 +9,15 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 import sys
-from typing import Iterable, Mapping, Sequence
+from typing import Mapping, Sequence
 from xml.sax.saxutils import escape as xml_escape
 import xml.etree.ElementTree as ET
-
-from docx import Document
-from docx.enum.section import WD_ORIENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
-from docx.shared import Inches, Pt
 
 CHECKBOX_CHARS = ("☐", "□", "☑", "☒", "✓", "✔")
 BULLET_PREFIXES = ("·", "•", "-", "–", "—", "*", "")
 WHITESPACE_RE = re.compile(r"\s+")
-NR_RE = re.compile(r"^\d+(?:\.\d+)+$")  # es. 1.12, 20.100, 39.24
 TICKET_BASE_URL = "https://jarvis.breton.it/UI/#/ticketing/ticket/Ticket_"
 
-ACTION_WORDS = (
-    "controll", "verific", "prova", "provare", "esegu", "misura", "misurare",
-    "registr", "compil", "azion", "premere", "selezion", "salvare", "aprire",
-    "inserire", "impost", "attiv", "disattiv", "ridurre", "scolleg", "colleg",
-    "ripristin", "lanciare", "caricare", "creare", "montare", "rimuovere",
-    "taratura", "movimento", "tensione", "messa in bolla", "rettilineità",
-    "planarità", "perpendicolarità", "quadratura", "allineamento",
-)
-
-META_PATTERNS = [
-    re.compile(r"^modulo\s+istruzioni$", re.I),
-    re.compile(r"^check\s*list$", re.I),
-    re.compile(r"^manuale\s+generale", re.I),
-    re.compile(r"^documento\s+qualit", re.I),
-    re.compile(r"^sezione\s+di\s+collaudo$", re.I),
-    re.compile(r"^modulo\s+collaudo", re.I),
-    re.compile(r"^protocollo$", re.I),
-    re.compile(r"^titolo$", re.I),
-    re.compile(r"^tipo$", re.I),
-    re.compile(r"^wbs$", re.I),
-    re.compile(r"^stato$", re.I),
-    re.compile(r"^rev\.?\s*n", re.I),
-    re.compile(r"^pag\.?\s*\d+", re.I),
-    re.compile(r"^pagina\s+\d+", re.I),
-    re.compile(r"^\d{1,2}/\d{1,2}/\d{2,4}$"),
-    re.compile(r"^\[digitare qui\]$", re.I),
-    re.compile(r"^ogni diritto", re.I),
-    re.compile(r"^errore\.\s*nome\s+della\s+propriet", re.I),
-]
-
-COLUMN_HEADERS = {
-    "nr", "n", "controllo", "strumento", "richiesta", "misurata", "operatore", "data",
-    "collaudo", "note del collaudo", "schema", "osservazioni e riferimenti",
-    "fornitore", "anno", "nr serie", "gruppo preassemblato",
-}
-
-LOW_VALUE_FIELDS = {
-    "costruttore", "matricola", "fornitore", "anno", "nr serie", "operatore", "data",
-    "collaudo", "note del collaudo", "wbs", "stato", "tipo", "titolo", "protocollo", "contratto",
-}
 
 @dataclass(frozen=True)
 class ChecklistItem:
@@ -89,7 +40,7 @@ class ChecklistRecord:
 
 
 def clean_text(text: str) -> str:
-    """Normalize Word paragraph/table-cell text into a readable checklist row."""
+    """Normalize spreadsheet cell text into a readable checklist row."""
     text = str(text).replace("\xa0", " ").replace("\u200b", " ")
     text = text.replace("\r", "\n")
     for char in CHECKBOX_CHARS:
@@ -119,215 +70,13 @@ def _map_status_is_rejected(value: object) -> bool:
     return bool(re.search(r"(?:^|[\s:_/\\-])(rifiutat\w*|reject\w*|declin\w*|refus\w*|denied\w*)", text))
 
 
-def is_meta_line(text: str) -> bool:
-    if not text:
-        return True
-    if len(text) <= 1:
-        return True
-    key = text.casefold().strip()
-    if key in COLUMN_HEADERS or key in LOW_VALUE_FIELDS:
-        return True
-    for pattern in META_PATTERNS:
-        if pattern.search(text):
-            return True
-    return False
-
-
-def is_probable_section_title(text: str) -> bool:
-    """Reject generic sector titles such as CONTROLLO ASSE X or RETTILINEITA MOVIMENTO ASSE Y.
-
-    Numbered table rows are handled separately and are not rejected only because they contain
-    uppercase words.
-    """
-    cleaned = clean_text(text)
-    if is_meta_line(cleaned):
-        return True
-    if NR_RE.fullmatch(cleaned):
-        return True
-
-    words = cleaned.split()
-    # Sector titles are often uppercase, sometimes followed by a lowercase note in parentheses
-    # such as "(Se presente)". Remove parenthetical notes before testing uppercase shape.
-    title_core = re.sub(r"\([^)]*\)", "", cleaned).strip(" -")
-    if len(words) <= 10:
-        letters = "".join(ch for ch in title_core if ch.isalpha())
-        if letters and title_core.upper() == title_core:
-            return True
-
-    lower = cleaned.casefold()
-    if lower in {"lay-out", "layout"}:
-        return True
-    if re.fullmatch(r"\d+(?:\.\d+)?\s*-\s*lay-?out", lower):
-        return True
-    if len(words) <= 5 and lower.startswith(("controllo ", "controlli ", "verifica ", "verifiche ")):
-        return True
-    if len(words) <= 4 and lower in COLUMN_HEADERS:
-        return True
-    return False
-
-
-def _paragraph_texts(document: Document) -> Iterable[str]:
-    for paragraph in document.paragraphs:
-        yield paragraph.text
-    for table in document.tables:
-        for row in table.rows:
-            for cell in row.cells:
-                for paragraph in cell.paragraphs:
-                    yield paragraph.text
-
-
-def _has_checkbox(raw_text: str) -> bool:
-    return any(char in raw_text for char in CHECKBOX_CHARS)
-
-
-def _looks_actionable(cleaned: str, raw_text: str) -> bool:
-    if is_probable_section_title(cleaned):
-        return False
-    lower = cleaned.casefold()
-    if _has_checkbox(raw_text):
-        return True
-    if raw_text.strip().startswith(BULLET_PREFIXES) and any(word in lower for word in ACTION_WORDS):
-        return True
-    if any(lower.startswith(word) for word in ACTION_WORDS):
-        return True
-    if any(word in lower for word in ACTION_WORDS) and 12 <= len(cleaned) <= 260:
-        return True
-    return False
-
-
-def unique_texts(values: Iterable[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in values:
-        normalized = clean_text(value)
-        key = _norm_key(normalized)
-        if not normalized or key in seen:
-            continue
-        seen.add(key)
-        result.append(normalized)
-    return result
-
-
-def _cell_text(cell) -> str:
-    parts = [p.text for p in cell.paragraphs if clean_text(p.text)]
-    return clean_text(" ".join(parts))
-
-
-def _find_control_column(cells: list[str]) -> int | None:
-    for idx, text in enumerate(cells):
-        if text.casefold().strip() == "controllo":
-            return idx
-    return None
-
-
-def _extract_structured_table_controls(document: Document, source_label: str) -> list[ChecklistItem]:
-    """Extract real checklist rows from structured collaudo tables.
-
-    The Word sheets often contain sector titles in merged rows (for example CONTROLLO ASSE X)
-    and then a header row with a CONTROLLO column. We only take rows below a CONTROLLO header
-    and reject generic titles such as SCHEMA, OSSERVAZIONI, CONTROLLO ASSE X, etc.
-    """
-    values: list[str] = []
-    for table in document.tables:
-        control_idx: int | None = None
-        for row in table.rows:
-            cells = [_cell_text(cell) for cell in row.cells]
-            if not any(cells):
-                continue
-
-            nonempty_cells = [c for c in cells if c]
-            repeated_title = False
-            if nonempty_cells:
-                most_common_count = max(nonempty_cells.count(c) for c in set(nonempty_cells))
-                repeated_title = most_common_count >= max(2, len(nonempty_cells) // 2) and is_probable_section_title(nonempty_cells[0])
-            if repeated_title or any(c.casefold() in {"schema", "osservazioni e riferimenti"} for c in nonempty_cells):
-                control_idx = None
-                continue
-
-            header_idx = _find_control_column(cells)
-            if header_idx is not None:
-                control_idx = header_idx
-                continue
-            if control_idx is None or control_idx >= len(cells):
-                continue
-
-            control = cells[control_idx]
-            if not control or is_meta_line(control):
-                continue
-            if is_probable_section_title(control):
-                control_idx = None
-                continue
-            if _norm_key(control) in {_norm_key(x) for x in LOW_VALUE_FIELDS}:
-                continue
-            if len(control) < 6:
-                continue
-
-            number = ""
-            for prefix_cell in cells[:control_idx]:
-                if NR_RE.fullmatch(prefix_cell.strip()):
-                    number = prefix_cell.strip()
-                    break
-            values.append(f"{number} - {control}" if number else control)
-    return [ChecklistItem(text=t, source=source_label, kind="") for t in unique_texts(values)]
-
-
-def extract_items_from_docx(path: str | Path, *, mode: str = "auto", source_label: str | None = None) -> list[ChecklistItem]:
-    """Extract checklist items from a DOCX.
-
-    Modes:
-    - random: prefers numbered rows from collaudo tables; this avoids generic sector titles.
-    - auto: same as random for structured tables, otherwise falls back to checkbox/actionable lines.
-    """
-    path = Path(path)
-    if not path.exists():
-        raise FileNotFoundError(path)
-    if path.suffix.lower() != ".docx":
-        raise ValueError(f"Formato non supportato: {path.suffix}. Usa file .docx")
-
-    doc = Document(str(path))
-    label = source_label or path.name
-
-    if mode not in {"auto", "random"}:
-        raise ValueError("mode deve essere: auto o random")
-
-    if mode in {"auto", "random"}:
-        numbered = _extract_structured_table_controls(doc, label)
-        if numbered:
-            return numbered
-
-    raw_lines = [line for line in _paragraph_texts(doc)]
-    cleaned_pairs = [(raw, clean_text(raw)) for raw in raw_lines]
-    cleaned_pairs = [(raw, clean) for raw, clean in cleaned_pairs if not is_meta_line(clean)]
-
-    if mode == "random":
-        chosen = [clean for raw, clean in cleaned_pairs if _looks_actionable(clean, raw)]
-    else:
-        checkbox_items = [clean for raw, clean in cleaned_pairs if _has_checkbox(raw) and not is_probable_section_title(clean)]
-        chosen = checkbox_items or [clean for raw, clean in cleaned_pairs if _looks_actionable(clean, raw)]
-
-    return [ChecklistItem(text=t, source=label, kind="") for t in unique_texts(chosen)]
-
-
 def _resource_path(package: str, *parts: str) -> Path:
-    """Return a bundled resource path in source and PyInstaller builds.
-
-    ``importlib.resources.files()`` with a package name supplied as a string is
-    difficult for PyInstaller to detect statically. In previous builds the
-    physical ``data`` directory was copied, but the Python subpackage
-    ``collaudo_suite.checklist.data`` was omitted, causing:
-    ``No module named 'collaudo_suite.checklist.data'``.
-
-    Resolve the resource from the filesystem instead. PyInstaller exposes its
-    onedir data directory through ``sys._MEIPASS``; ``__file__`` remains the
-    most reliable location when running directly from source.
-    """
+    """Return a bundled resource path in source and PyInstaller builds."""
     relative_package = Path(*package.split("."))
     relative_resource = relative_package.joinpath(*parts)
 
     candidates: list[Path] = []
 
-    # Source tree and frozen package location. For this module the requested
-    # package is normally ``collaudo_suite.checklist.data``.
     if package == "collaudo_suite.checklist.data":
         candidates.append(Path(__file__).resolve().parent / "data" / Path(*parts))
 
@@ -347,37 +96,14 @@ def _resource_path(package: str, *parts: str) -> Path:
         if candidate.exists():
             return candidate
 
-    # Keep the historical contract: callers may ask for an optional resource
-    # and then test ``Path.exists()`` themselves (for example MAP and schede).
-    # The first candidate is the canonical expected location.
     if candidates:
         return candidates[0]
     return Path(*parts)
 
 
 def get_default_map_xlsx_path() -> Path:
-    """Return the bundled MAP summary workbook.
-
-    Older project packages used different file names for the internal MAP workbook.
-    Prefer the compact bundled name, but keep backward compatibility.
-    """
-    for filename in ("map.xlsx",):
-        candidate = _resource_path("collaudo_suite.checklist.data", filename)
-        if candidate.exists():
-            return candidate
+    """Restituisce il percorso atteso del file MAP riepilogativo interno."""
     return _resource_path("collaudo_suite.checklist.data", "map.xlsx")
-
-
-def get_builtin_schede_dir() -> Path:
-    return _resource_path("collaudo_suite.checklist.data", "schede")
-
-
-def get_builtin_schede() -> dict[str, Path]:
-    """Return bundled collaudo sheets that can be used without browsing files."""
-    schede_dir = get_builtin_schede_dir()
-    if not schede_dir.exists():
-        return {}
-    return {p.stem: p for p in sorted(schede_dir.glob("*.docx"))}
 
 
 
@@ -477,15 +203,6 @@ def _read_xlsx_rows(path: str | Path, *, sheet_name: str = "Data") -> list[list[
                 values.pop()
             rows.append(values)
         return rows
-
-
-def _find_header_index(headers: Sequence[str], *needles: str) -> int | None:
-    normalized_needles = [_norm_key(n) for n in needles]
-    for idx, header in enumerate(headers):
-        key = _norm_key(header)
-        if all(needle in key for needle in normalized_needles):
-            return idx
-    return None
 
 
 def _find_header_index_any(headers: Sequence[str], candidates: Sequence[str]) -> int | None:
@@ -737,23 +454,21 @@ def ticket_desc_sort_key(ticket_number: str) -> tuple[int, int, str]:
         return (2, int(matches[-1]), value.casefold())
     return (1, -1, value.casefold())
 
-def _map_row_metadata(
-    path: Path,
+@lru_cache(maxsize=8)
+def _cached_map_row_metadata(
+    path_text: str,
+    mtime_ns: int,
+    size: int,
     header_row_idx: int,
     ticket_idx: int | None,
     date_idx: int | None,
-    *,
-    require_dates: bool,
-) -> tuple[dict[int, str], dict[int, date]]:
-    """Read ticket hyperlinks and MAP dates in a single workbook pass."""
-    if ticket_idx is None and date_idx is None:
-        return {}, {}
+) -> tuple[tuple[tuple[int, str], ...], tuple[tuple[int, date], ...]]:
+    """Legge e mette in cache hyperlink ticket e date MAP in una sola scansione."""
+    del mtime_ns, size
+    from openpyxl import load_workbook
 
-    workbook = None
+    workbook = load_workbook(path_text, read_only=False, data_only=False)
     try:
-        from openpyxl import load_workbook
-
-        workbook = load_workbook(path, read_only=False, data_only=False)
         sheet = workbook["Data"] if "Data" in workbook.sheetnames else workbook.active
         workbook_epoch = getattr(workbook, "epoch", None)
         links: dict[int, str] = {}
@@ -780,14 +495,38 @@ def _map_row_metadata(
                 if parsed is not None:
                     dates[excel_row] = parsed
 
-        return links, dates
+        return tuple(links.items()), tuple(dates.items())
+    finally:
+        workbook.close()
+
+
+def _map_row_metadata(
+    path: Path,
+    header_row_idx: int,
+    ticket_idx: int | None,
+    date_idx: int | None,
+    *,
+    require_dates: bool,
+) -> tuple[dict[int, str], dict[int, date]]:
+    """Read ticket hyperlinks and MAP dates in a single cached workbook pass."""
+    if ticket_idx is None and date_idx is None:
+        return {}, {}
+
+    try:
+        stat = path.stat()
+        cached_links, cached_dates = _cached_map_row_metadata(
+            str(path.resolve()),
+            stat.st_mtime_ns,
+            stat.st_size,
+            header_row_idx,
+            ticket_idx,
+            date_idx,
+        )
+        return dict(cached_links), dict(cached_dates)
     except Exception as exc:
         if require_dates:
             raise ValueError(f"Non riesco a leggere le date dal file MAP: {path.name}") from exc
         return {}, {}
-    finally:
-        if workbook is not None:
-            workbook.close()
 
 
 def extract_map_items_from_xlsx(
@@ -886,19 +625,6 @@ def load_map_items_for_filter(
     )
 
 
-def load_default_map_items_for_filter(filter_text: str = "") -> list[ChecklistItem]:
-    """Load bundled MAP titles using a Commercial-code filter.
-
-    Use an empty filter to make all MAP titles eligible.
-    """
-    return load_map_items_for_filter(get_default_map_xlsx_path(), filter_text)
-
-
-# Backward-compatible alias for older saved code imports.
-def load_default_map_items_for_machine(machine_name: str) -> list[ChecklistItem]:
-    return load_default_map_items_for_filter(machine_name)
-
-
 def _commercial_code_family(value: object) -> str:
     """Derive a selectable machine family from a commercial code."""
     code = re.sub(r"[\s_-]+", "", str(value or "")).upper()
@@ -978,9 +704,6 @@ def available_map_filters(path: str | Path | None = None) -> list[str]:
         return ["Tutti", *sorted(set(defaults))]
 
 
-def map_pool_size(filter_text: str = "") -> int:
-    return len(load_default_map_items_for_filter("" if filter_text.casefold() == "tutti" else filter_text))
-
 def sample_items_from_pool(
     pool: Sequence[ChecklistItem],
     count: int,
@@ -1009,10 +732,6 @@ def sample_items_from_pool(
     return [ChecklistItem(i.text, i.source, kind, ticket_number=i.ticket_number, ticket_url=i.ticket_url) for i in picked], warnings
 
 
-def records_from_items(items: Sequence[ChecklistItem]) -> list[ChecklistRecord]:
-    return [ChecklistRecord(i.text, i.source, i.kind, ticket_number=i.ticket_number, ticket_url=i.ticket_url) for i in items]
-
-
 def _record_fields(record: ChecklistRecord | ChecklistItem) -> ChecklistRecord:
     if isinstance(record, ChecklistRecord):
         return record
@@ -1023,21 +742,8 @@ def _pass_text(result: str, target: str) -> str:
     return "X" if result.casefold().strip() == target.casefold().strip() else ""
 
 
-def _header_rows(header_info: Mapping[str, str] | None) -> list[tuple[str, str]]:
-    info = dict(header_info or {})
-    rows = [
-        ("Collaudatore", info.get("collaudatore", "")),
-        ("Reparto", info.get("reparto", "")),
-        ("Data", info.get("data", "")),
-        ("Numero Commessa", info.get("numero_commessa", info.get("tipo_macchina", ""))),
-    ]
-    return rows
-
-
 def _header_value(header_info: Mapping[str, str] | None, key: str) -> str:
     return str((header_info or {}).get(key, "")).strip()
-
-
 
 
 def _kind_section_label(kind: str) -> str:
@@ -1046,183 +752,6 @@ def _kind_section_label(kind: str) -> str:
         "ANALYZER": "CONTROLLI IMPORTATI DA ANALYZER",
     }
     return labels.get(kind, kind.upper() if kind else "ALTRI CONTROLLI")
-
-def _set_docx_cell_width(cell, width_inches: float) -> None:
-    cell.width = Inches(width_inches)
-    tc_pr = cell._tc.get_or_add_tcPr()
-    tc_w = tc_pr.first_child_found_in("w:tcW")
-    if tc_w is None:
-        tc_w = OxmlElement("w:tcW")
-        tc_pr.append(tc_w)
-    tc_w.set(qn("w:w"), str(int(width_inches * 1440)))
-    tc_w.set(qn("w:type"), "dxa")
-
-
-
-
-def _set_docx_cell_shading(cell, fill: str = "E7E6E6") -> None:
-    tc_pr = cell._tc.get_or_add_tcPr()
-    shd = tc_pr.first_child_found_in("w:shd")
-    if shd is None:
-        shd = OxmlElement("w:shd")
-        tc_pr.append(shd)
-    shd.set(qn("w:fill"), fill)
-
-def _set_docx_table_layout(table, widths_inches: Sequence[float]) -> None:
-    tbl = table._tbl
-    tbl_pr = tbl.tblPr
-    layout = tbl_pr.first_child_found_in("w:tblLayout")
-    if layout is None:
-        layout = OxmlElement("w:tblLayout")
-        tbl_pr.append(layout)
-    layout.set(qn("w:type"), "fixed")
-
-    tbl_w = tbl_pr.first_child_found_in("w:tblW")
-    if tbl_w is None:
-        tbl_w = OxmlElement("w:tblW")
-        tbl_pr.append(tbl_w)
-    tbl_w.set(qn("w:w"), str(int(sum(widths_inches) * 1440)))
-    tbl_w.set(qn("w:type"), "dxa")
-
-    old_grid = tbl.find(qn("w:tblGrid"))
-    if old_grid is not None:
-        tbl.remove(old_grid)
-    grid = OxmlElement("w:tblGrid")
-    for width in widths_inches:
-        col = OxmlElement("w:gridCol")
-        col.set(qn("w:w"), str(int(width * 1440)))
-        grid.append(col)
-    tbl.insert(0, grid)
-
-def export_docx(
-    items: Sequence[ChecklistRecord | ChecklistItem],
-    output_path: str | Path,
-    *,
-    title: str = "Check list di collaudo",
-    source_random: str = "",
-    header_info: Mapping[str, str] | None = None,
-    seed: int | None = None,
-) -> Path:
-    output_path = Path(output_path)
-    doc = Document()
-
-    section = doc.sections[0]
-    section.orientation = WD_ORIENT.LANDSCAPE
-    section.page_width, section.page_height = section.page_height, section.page_width
-    section.top_margin = Inches(0.45)
-    section.bottom_margin = Inches(0.45)
-    section.left_margin = Inches(0.45)
-    section.right_margin = Inches(0.45)
-
-    heading = doc.add_heading(title, level=1)
-    heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
-
-    header_table = doc.add_table(rows=2, cols=4)
-    header_table.style = "Table Grid"
-    header_table.autofit = False
-    header_widths = [2.25, 2.25, 1.4, 2.35]
-    _set_docx_table_layout(header_table, header_widths)
-    labels = ["Collaudatore", "Reparto", "Data", "Numero Commessa"]
-    values = [
-        _header_value(header_info, "collaudatore"),
-        _header_value(header_info, "reparto"),
-        _header_value(header_info, "data"),
-        _header_value(header_info, "numero_commessa") or _header_value(header_info, "tipo_macchina"),
-    ]
-    for idx, (label, value, width) in enumerate(zip(labels, values, header_widths)):
-        header_table.rows[0].cells[idx].text = label
-        header_table.rows[1].cells[idx].text = value
-        _set_docx_cell_width(header_table.rows[0].cells[idx], width)
-        _set_docx_cell_width(header_table.rows[1].cells[idx], width)
-        for paragraph in header_table.rows[0].cells[idx].paragraphs:
-            for run in paragraph.runs:
-                run.bold = True
-
-    meta = doc.add_paragraph()
-    meta.add_run("Generata il: ").bold = True
-    meta.add_run(datetime.now().strftime("%d/%m/%Y %H:%M"))
-    if source_random:
-        meta.add_run(" | Sorgente random: ").bold = True
-        meta.add_run(source_random)
-    if seed is not None:
-        meta.add_run(" | Seed casuale: ").bold = True
-        meta.add_run(str(seed))
-
-    table = doc.add_table(rows=1, cols=7)
-    table.style = "Table Grid"
-    table.autofit = False
-    hdr = table.rows[0].cells
-    headers = ["N.", "Tipo", "Ticket", "Controllo", "Pass", "No pass", "Note"]
-    widths = [0.35, 0.55, 0.75, 5.85, 0.5, 0.65, 1.95]
-    _set_docx_table_layout(table, widths)
-    for cell, header, width in zip(hdr, headers, widths):
-        cell.text = header
-        _set_docx_cell_width(cell, width)
-        for paragraph in cell.paragraphs:
-            for run in paragraph.runs:
-                run.bold = True
-
-    last_kind = None
-    display_idx = 1
-    for item_obj in items:
-        item = _record_fields(item_obj)
-        if item.kind != last_kind:
-            section_row = table.add_row().cells
-            section_cell = section_row[0].merge(section_row[-1])
-            section_cell.text = _kind_section_label(item.kind)
-            _set_docx_cell_shading(section_cell, "E7E6E6")
-            for paragraph in section_cell.paragraphs:
-                paragraph.paragraph_format.space_after = Pt(0)
-                for run in paragraph.runs:
-                    run.bold = True
-                    run.font.size = Pt(8)
-            last_kind = item.kind
-
-        row = table.add_row().cells
-        row[0].text = str(display_idx)
-        row[1].text = item.kind
-        row[2].text = item.ticket_number
-        row[3].text = item.text
-        row[4].text = _pass_text(item.result, "Pass")
-        row[5].text = _pass_text(item.result, "No pass")
-        row[6].text = item.note
-        for cell, width in zip(row, widths):
-            _set_docx_cell_width(cell, width)
-        display_idx += 1
-
-    for row in table.rows:
-        for cell in row.cells:
-            for paragraph in cell.paragraphs:
-                paragraph.paragraph_format.space_after = Pt(0)
-                for run in paragraph.runs:
-                    run.font.size = Pt(8)
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(str(output_path))
-    return output_path
-
-
-def export_csv(items: Sequence[ChecklistRecord | ChecklistItem], output_path: str | Path, *, header_info: Mapping[str, str] | None = None) -> Path:
-    output_path = Path(output_path)
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("w", encoding="utf-8-sig", newline="") as f:
-        writer = csv.writer(f, delimiter=";")
-        for label, value in _header_rows(header_info):
-            writer.writerow([label, value])
-        writer.writerow([])
-        writer.writerow(["N", "Tipo", "Ticket", "Controllo", "Pass", "No pass", "Note"])
-        for idx, item_obj in enumerate(items, start=1):
-            item = _record_fields(item_obj)
-            writer.writerow([
-                idx,
-                item.kind,
-                item.ticket_number,
-                item.text,
-                _pass_text(item.result, "Pass"),
-                _pass_text(item.result, "No pass"),
-                item.note,
-            ])
-    return output_path
 
 
 def _pdf_paragraph(text: str, style):
@@ -1261,7 +790,7 @@ def export_pdf(
         topMargin=12 * mm,
         bottomMargin=11 * mm,
         title=title,
-        author="Random Checklist Collaudo",
+        author="Collaudo Suite",
     )
 
     styles = getSampleStyleSheet()

@@ -355,3 +355,129 @@ class MapCacheInvalidationTests(unittest.TestCase):
 
         self.assertEqual([item.text for item in first], ["Prima anomalia"])
         self.assertEqual([item.text for item in second], ["Seconda anomalia aggiornata"])
+
+    def test_map_row_metadata_cache_hits_and_invalidates(self):
+        from collaudo_suite.checklist.core import _cached_map_row_metadata
+
+        _cached_map_row_metadata.cache_clear()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "map_meta.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Data"
+            sheet.append(["Commercial code", "Title", "Ticket Number", "Last Modify"])
+            sheet.append(["GENYA", "Prima anomalia", "100", datetime(2026, 7, 1)])
+            sheet["C2"].hyperlink = "https://example.invalid/ticket/100"
+            workbook.save(path)
+
+            load_map_items_for_filter(path, "GENYA", reference_date=date(2026, 7, 24), months_back=1)
+            hits_after_first = _cached_map_row_metadata.cache_info().hits
+            load_map_items_for_filter(path, "GENYA", reference_date=date(2026, 7, 24), months_back=1)
+            hits_after_second = _cached_map_row_metadata.cache_info().hits
+            self.assertEqual(hits_after_second, hits_after_first + 1)
+
+            workbook2 = Workbook()
+            sheet2 = workbook2.active
+            sheet2.title = "Data"
+            sheet2.append(["Commercial code", "Title", "Ticket Number", "Last Modify"])
+            sheet2.append(["GENYA", "Seconda anomalia diversa", "202", datetime(2026, 7, 2)])
+            workbook2.save(path)
+
+            second = load_map_items_for_filter(path, "GENYA", reference_date=date(2026, 7, 24), months_back=1)
+            self.assertEqual([item.ticket_number for item in second], ["202"])
+
+
+class AnalyzerCohesionAndLoaderTests(unittest.TestCase):
+    def test_clustering_populates_technical_codes_and_splits_chaining_outliers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "chain.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Punti Aperti"
+            # Extra unrelated columns to also exercise usecols pruning
+            sheet.append(["ColA", "Anomalia", "ColC", "ColD", "Data", "Extra"])
+            rows = [
+                ("Allarme E32.0 blocco pressione pompa idraulica", "2026-07-01"),
+                ("Allarme E32.0 pressione pompa idraulica bassa", "2026-07-02"),
+                ("Pressione pompa idraulica sensore temperatura mandrino", "2026-07-03"),
+                ("Sensore temperatura mandrino allarme termico motore", "2026-07-04"),
+            ]
+            for offset, (text, dt) in enumerate(rows, start=2):
+                sheet.cell(row=offset, column=1, value=f"IGN-{offset}")
+                sheet.cell(row=offset, column=2, value=text)
+                sheet.cell(row=offset, column=5, value=dt)
+                sheet.cell(row=offset, column=6, value="unused column")
+            workbook.save(path)
+
+            report = ExcelAnalyzer().run(
+                AnalysisParams(
+                    files=[str(path)],
+                    threshold=45,
+                    min_occurrences=2,
+                    start_cell="B2",
+                    target_col="B",
+                    date_col="E",
+                    sheet_name="Punti Aperti",
+                    stemming=False,
+                )
+            )
+        self.assertTrue(report.summary)
+        self.assertIn("CODICI_TECNICI", report.summary[0])
+        self.assertIn("E32.0", report.summary[0]["CODICI_TECNICI"])
+        # Outlier chained only via bridge item should not pollute group with near-zero similarity to medoid
+        group_texts = [row["TESTO_ORIGINALE"] for row in report.detail if row["ID_GRUPPO"] == 1]
+        self.assertNotIn("Sensore temperatura mandrino allarme termico motore", group_texts)
+
+    def test_loader_usecols_missing_date_and_cached_dates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mixed_dates.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Punti Aperti"
+            sheet.append(["Unused", "Testo", "Unused2", "Data"])
+            # Duplicate dates + invalid date; target col=B (idx 1), date col=D (idx 3)
+            for idx, (text, dt) in enumerate(
+                [
+                    ("Valvola bloccata", "10/07/2026"),
+                    ("Valvola bloccata bis", "10/07/2026"),
+                    ("Valvola senza data", "n/d"),
+                ],
+                start=2,
+            ):
+                sheet.cell(row=idx, column=2, value=text)
+                sheet.cell(row=idx, column=4, value=dt)
+            workbook.save(path)
+
+            report = ExcelAnalyzer().run(
+                AnalysisParams(
+                    files=[str(path)],
+                    keyword="valvola",
+                    keyword_threshold=60,
+                    period_months=0,
+                    start_cell="B2",
+                    target_col="B",
+                    date_col="D",
+                    sheet_name="Punti Aperti",
+                    stemming=False,
+                )
+            )
+            self.assertEqual(len(report.summary), 3)
+            self.assertTrue(any("date non interpretabili" in w for w in report.warnings))
+
+            # Also verify warning when date column does not exist in sheet
+            report_no_date = ExcelAnalyzer().run(
+                AnalysisParams(
+                    files=[str(path)],
+                    keyword="valvola",
+                    keyword_threshold=60,
+                    period_months=0,
+                    start_cell="B2",
+                    target_col="B",
+                    date_col="Z",
+                    sheet_name="Punti Aperti",
+                    stemming=False,
+                )
+            )
+            self.assertEqual(len(report_no_date.summary), 3)
+            self.assertTrue(any("Colonna data Z assente" in w for w in report_no_date.warnings))
+

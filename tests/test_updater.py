@@ -92,6 +92,48 @@ class UpdateDownloadWorkerTests(unittest.TestCase):
             self.assertFalse(destination.exists())
             self.assertFalse(destination.with_name("setup.exe.part").exists())
 
+    def test_sha256_verification_passes_with_matching_checksum_file(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "setup.exe"
+            payload = b"installer-binary-content" * 100
+            source.write_bytes(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            checksum_file = Path(tmp) / "setup.exe.sha256"
+            checksum_file.write_text(f"{digest}  setup.exe\n", encoding="utf-8")
+
+            destination = Path(tmp) / "out" / "setup.exe"
+            worker = UpdateDownloadWorker(
+                source.as_uri(),
+                destination,
+                sha256_url=checksum_file.as_uri(),
+            )
+            result = self._run(worker)
+
+            self.assertNotIn("error", result)
+            self.assertEqual(destination.read_bytes(), payload)
+
+    def test_sha256_mismatch_fails_and_removes_partial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "setup.exe"
+            source.write_bytes(b"corrupted-payload")
+            checksum_file = Path(tmp) / "setup.exe.sha256"
+            checksum_file.write_text(("0" * 64) + "  setup.exe\n", encoding="utf-8")
+
+            destination = Path(tmp) / "out" / "setup.exe"
+            worker = UpdateDownloadWorker(
+                source.as_uri(),
+                destination,
+                sha256_url=checksum_file.as_uri(),
+            )
+            result = self._run(worker)
+
+            self.assertIn("error", result)
+            self.assertIn("SHA-256", result["error"])
+            self.assertFalse(destination.exists())
+            self.assertFalse(destination.with_name("setup.exe.part").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

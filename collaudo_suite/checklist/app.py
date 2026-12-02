@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
-    QProgressBar,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -47,9 +46,7 @@ from .core import (
     build_ticket_url,
     ticket_desc_sort_key,
 )
-from .jarvis_api import sync_map_xlsx_from_jarvis
 
-from ..pdf_viewer import show_guide_pdf
 from ..app_info import get_app_version
 from ..control_exchange import ExternalControl, import_controls
 from ..styles import CHECKLIST_TABLE_QSS
@@ -65,28 +62,6 @@ COL_TEXT = 3
 COL_PASS = 4
 COL_NOPASS = 5
 COL_NOTE = 6
-
-
-class JarvisSyncWorker(QObject):
-    progress = Signal(int, int)
-    finished = Signal(str, int)
-    failed = Signal(str)
-
-    def __init__(self, token: str, output_path: Path) -> None:
-        super().__init__()
-        self.token = token
-        self.output_path = output_path
-
-    def run(self) -> None:
-        try:
-            path = sync_map_xlsx_from_jarvis(
-                self.token,
-                self.output_path,
-                progress_callback=lambda percent, processed: self.progress.emit(percent, processed),
-            )
-            self.finished.emit(str(path), 0)
-        except Exception as exc:
-            self.failed.emit(str(exc))
 
 
 class MapLoadWorker(QObject):
@@ -141,6 +116,20 @@ class PdfExportWorker(QObject):
             self.failed.emit(str(exc))
 
 
+class MapFiltersWorker(QObject):
+    """Legge le famiglie Commercial code dal file MAP fuori dal thread GUI."""
+
+    finished = Signal(object)
+
+    def __init__(self, path: Path) -> None:
+        super().__init__()
+        self.path = path
+
+    def run(self) -> None:
+        options = available_map_filters(self.path if self.path.exists() else None)
+        self.finished.emit(options)
+
+
 class ChecklistWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -153,18 +142,17 @@ class ChecklistWindow(QMainWindow):
         self.table_row_to_item_index: list[int | None] = []
         self.current_project_path: Path | None = None
         self.last_autosave_path: Path | None = None
-        self._jarvis_thread: QThread | None = None
-        self._jarvis_worker: JarvisSyncWorker | None = None
-        self._jarvis_sync_silent = False
+        self._dirty = False
         self._map_load_thread: QThread | None = None
         self._map_load_worker: MapLoadWorker | None = None
+        self._filter_thread: QThread | None = None
+        self._filter_worker: MapFiltersWorker | None = None
         self._pdf_thread: QThread | None = None
         self._pdf_worker: PdfExportWorker | None = None
         self._pdf_for_print = False
 
         self._build_ui()
         self._load_settings()
-        QTimer.singleShot(1200, self._auto_sync_jarvis_cache)
 
     def _build_ui(self) -> None:
         central = QWidget(self)
@@ -240,6 +228,8 @@ class ChecklistWindow(QMainWindow):
         self.map_count_spin.setMinimum(0)
         self.map_count_spin.setMaximum(999)
         self.map_count_spin.setValue(3)
+        self.map_count_spin.setMinimumHeight(28)
+        self.map_count_spin.setMinimumWidth(72)
         map_count_row.addWidget(QLabel("Segnalazioni MAP random:"))
         map_count_row.addWidget(self.map_count_spin)
         map_count_row.addStretch(1)
@@ -266,35 +256,6 @@ class ChecklistWindow(QMainWindow):
         map_layout.addWidget(QLabel("Periodo MAP rispetto alla data di collaudo:"))
         map_layout.addWidget(self.map_period_combo)
 
-        self.map_source_combo = QComboBox()
-        self.map_source_combo.addItem("File Excel", "excel")
-        self.map_source_combo.addItem("JARVIS API", "jarvis")
-        self.map_source_combo.currentIndexChanged.connect(self._update_map_source_ui)
-        map_layout.addWidget(QLabel("Sorgente MAP:"))
-        map_layout.addWidget(self.map_source_combo)
-
-        self.jarvis_controls = QWidget()
-        jarvis_controls_layout = QVBoxLayout(self.jarvis_controls)
-        jarvis_controls_layout.setContentsMargins(0, 0, 0, 0)
-        self.jarvis_token_edit = QLineEdit()
-        self.jarvis_token_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.jarvis_token_edit.setPlaceholderText("Token con permesso ticket.read")
-        self.jarvis_token_edit.setToolTip("Il token viene salvato solo nelle impostazioni locali dell'utente.")
-        jarvis_controls_layout.addWidget(QLabel("Token JARVIS:"))
-        jarvis_controls_layout.addWidget(self.jarvis_token_edit)
-
-        self.jarvis_sync_btn = QPushButton("Aggiorna MAP da JARVIS")
-        self.jarvis_sync_btn.clicked.connect(self.sync_jarvis_map)
-        jarvis_controls_layout.addWidget(self.jarvis_sync_btn)
-
-        self.jarvis_progress = QProgressBar()
-        self.jarvis_progress.setRange(0, 100)
-        self.jarvis_progress.setValue(0)
-        self.jarvis_progress.setFormat("Sincronizzazione JARVIS: %p%")
-        self.jarvis_progress.setVisible(False)
-        jarvis_controls_layout.addWidget(self.jarvis_progress)
-        map_layout.addWidget(self.jarvis_controls)
-
         self.map_file_edit = QLineEdit()
         self.map_file_edit.setReadOnly(True)
         self.map_file_edit.setPlaceholderText("File MAP interno")
@@ -303,12 +264,8 @@ class ChecklistWindow(QMainWindow):
         browse_map_btn = QPushButton("Sfoglia...")
         browse_map_btn.clicked.connect(self.browse_map_file)
         map_file_row.addWidget(browse_map_btn)
-        self.excel_controls = QWidget()
-        excel_controls_layout = QVBoxLayout(self.excel_controls)
-        excel_controls_layout.setContentsMargins(0, 0, 0, 0)
-        excel_controls_layout.addWidget(QLabel("File MAP riepilogativo:"))
-        excel_controls_layout.addLayout(map_file_row)
-        map_layout.addWidget(self.excel_controls)
+        map_layout.addWidget(QLabel("File MAP riepilogativo:"))
+        map_layout.addLayout(map_file_row)
 
         self.preview_btn = QPushButton("Estrai / Aggiorna anteprima")
         self.preview_btn.setObjectName("checklistPrimaryButton")
@@ -392,21 +349,15 @@ class ChecklistWindow(QMainWindow):
         # gestiti dalla barra superiore di SuiteMainWindow.
         self.menuBar().hide()
 
-    def _update_map_source_ui(self) -> None:
-        is_jarvis = self.map_source_combo.currentData() == "jarvis"
-        self.jarvis_controls.setVisible(is_jarvis)
-        self.excel_controls.setVisible(not is_jarvis)
-        self.jarvis_token_edit.setEnabled(is_jarvis)
-        self.jarvis_sync_btn.setEnabled(is_jarvis)
-        self.map_file_edit.setEnabled(not is_jarvis)
+    def _set_dirty(self, dirty: bool) -> None:
+        self._dirty = dirty
 
-    def _refresh_map_filter_options(self, path: Path | None = None) -> None:
+    def _apply_map_filter_options(self, options: list[str]) -> None:
         current = self.map_filter_combo.currentText().strip() or "Tutti"
-        options = available_map_filters(path if path and path.exists() else None)
         self.map_filter_combo.blockSignals(True)
         self.map_filter_combo.clear()
         self.map_filter_combo.addItems(options)
-        self.map_filter_combo.setCurrentText(current if current else "Tutti")
+        self.map_filter_combo.setCurrentText(current)
         self.map_filter_combo.blockSignals(False)
         completer = QCompleter(options, self.map_filter_combo)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
@@ -414,6 +365,41 @@ class ChecklistWindow(QMainWindow):
         completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self._map_filter_completer = completer
         self.map_filter_combo.setCompleter(completer)
+
+    def _refresh_map_filter_options(self, path: Path | None = None, *, async_load: bool = False) -> None:
+        if path is None or not path.exists():
+            self._apply_map_filter_options(available_map_filters(None))
+            return
+        if async_load:
+            self._apply_map_filter_options(available_map_filters(None))
+            self._start_map_filter_refresh(path)
+            return
+        self._apply_map_filter_options(available_map_filters(path))
+
+    def _start_map_filter_refresh(self, path: Path) -> None:
+        if self._filter_thread is not None and self._filter_thread.isRunning():
+            return
+        worker = MapFiltersWorker(path)
+        thread = QThread(self)
+        worker.moveToThread(thread)
+        worker.finished.connect(self._on_map_filters_loaded)
+        worker.finished.connect(thread.quit)
+        thread.started.connect(worker.run)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._on_map_filter_thread_finished)
+        self._filter_thread = thread
+        self._filter_worker = worker
+        thread.start()
+
+    def _on_map_filters_loaded(self, options: object) -> None:
+        self._apply_map_filter_options(list(options))
+
+    def _on_map_filter_thread_finished(self) -> None:
+        thread = self._filter_thread
+        self._filter_thread = None
+        self._filter_worker = None
+        if thread is not None:
+            thread.deleteLater()
 
     def _load_settings(self) -> None:
         # Mantiene solo le preferenze di estrazione.
@@ -425,12 +411,10 @@ class ChecklistWindow(QMainWindow):
         self.map_period_combo.setCurrentIndex(period_index if period_index >= 0 else self.map_period_combo.findData(12))
         self.map_file_edit.setText(str(self.settings.value("map_file_path", "")))
         configured_map_path = Path(self.map_file_edit.text().strip()) if self.map_file_edit.text().strip() else get_default_map_xlsx_path()
-        self._refresh_map_filter_options(configured_map_path)
-        source = str(self.settings.value("map_source", "excel"))
-        source_index = self.map_source_combo.findData(source)
-        self.map_source_combo.setCurrentIndex(source_index if source_index >= 0 else 0)
-        self.jarvis_token_edit.setText(str(self.settings.value("jarvis_token", "")))
-        self._update_map_source_ui()
+        self._refresh_map_filter_options(configured_map_path, async_load=True)
+        # Rimuove eventuali chiavi di configurazione obsolete da QSettings.
+        for legacy_key in ("map_source", "jarvis_token", "jarvis_cache_path"):
+            self.settings.remove(legacy_key)
         self.operator_edit.clear()
         self.department_edit.clear()
         self.order_number_edit.clear()
@@ -442,8 +426,6 @@ class ChecklistWindow(QMainWindow):
         self.settings.setValue("map_filter", self.map_filter_combo.currentText().strip() or "Tutti")
         self.settings.setValue("map_period_months", self._selected_map_period_months())
         self.settings.setValue("map_file_path", self.map_file_edit.text().strip())
-        self.settings.setValue("map_source", self.map_source_combo.currentData() or "excel")
-        self.settings.setValue("jarvis_token", self.jarvis_token_edit.text().strip())
 
 
     def set_today(self) -> None:
@@ -490,89 +472,6 @@ class ChecklistWindow(QMainWindow):
             return Path(path_text)
         return get_default_map_xlsx_path()
 
-    def _selected_map_source(self) -> str:
-        return str(self.map_source_combo.currentData() or "excel")
-
-    def _jarvis_cache_path(self) -> Path:
-        configured_path = str(self.settings.value("jarvis_cache_path", "")).strip()
-        if configured_path and Path(configured_path).exists():
-            return Path(configured_path)
-        base = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
-        root = Path(base) if base else Path.home() / ".collaudo_suite"
-        return root / "map_cache_jarvis.xlsx"
-
-    def _auto_sync_jarvis_cache(self) -> None:
-        if self._selected_map_source() != "jarvis":
-            return
-        if not self._jarvis_cache_path().exists() or not self.jarvis_token_edit.text().strip():
-            return
-        self.sync_jarvis_map(silent=True)
-
-    def sync_jarvis_map(self, *, silent: bool = False) -> None:
-        """Refresh the local Excel cache used by the JARVIS MAP source."""
-        if self._jarvis_thread is not None and self._jarvis_thread.isRunning():
-            return
-        token = self.jarvis_token_edit.text().strip()
-        if not token:
-            QMessageBox.warning(self, "Token JARVIS mancante", "Inserire un token con permesso ticket.read.")
-            return
-        self._save_settings()
-        self._jarvis_sync_silent = silent
-        self.jarvis_sync_btn.setEnabled(False)
-        self.jarvis_progress.setVisible(True)
-        self.jarvis_progress.setValue(0)
-        self.jarvis_progress.setFormat("Sincronizzazione JARVIS: avvio...")
-
-        thread = QThread(self)
-        worker = JarvisSyncWorker(token, self._jarvis_cache_path())
-        worker.moveToThread(thread)
-        worker.progress.connect(self._on_jarvis_sync_progress)
-        worker.finished.connect(self._on_jarvis_sync_finished)
-        worker.failed.connect(self._on_jarvis_sync_failed)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        thread.started.connect(worker.run)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(self._on_jarvis_thread_finished)
-        self._jarvis_thread = thread
-        self._jarvis_worker = worker
-        thread.start()
-
-    def _on_jarvis_sync_progress(self, percent: int, processed: int) -> None:
-        self.jarvis_progress.setValue(max(0, min(100, percent)))
-        self.jarvis_progress.setFormat(f"Sincronizzazione JARVIS: {processed} ticket letti (%p%)")
-
-    def _on_jarvis_sync_finished(self, path: str, _unused: int) -> None:
-        self.jarvis_progress.setValue(100)
-        self.jarvis_progress.setFormat("Cache MAP aggiornata (%p%)")
-        self.map_file_edit.setText(path)
-        self.settings.setValue("jarvis_cache_path", path)
-        self._save_settings()
-        self._refresh_map_filter_options(Path(path))
-        if not self._jarvis_sync_silent:
-            QMessageBox.information(
-                self,
-                "MAP JARVIS aggiornato",
-                f"Cache locale aggiornata con successo.\n\nFile: {path}",
-            )
-        if self._selected_map_source() == "jarvis":
-            QTimer.singleShot(0, self.refresh_preview)
-
-    def _on_jarvis_sync_failed(self, message: str) -> None:
-        self.jarvis_progress.setVisible(False)
-        self.jarvis_sync_btn.setEnabled(self._selected_map_source() == "jarvis")
-        if self._jarvis_sync_silent:
-            self.summary_label.setText(f"Aggiornamento automatico MAP non riuscito: {message}")
-        else:
-            QMessageBox.critical(self, "Errore aggiornamento MAP JARVIS", message)
-
-    def _on_jarvis_thread_finished(self) -> None:
-        self._jarvis_thread = None
-        self._jarvis_worker = None
-        self._jarvis_sync_silent = False
-        self.jarvis_sync_btn.setEnabled(self._selected_map_source() == "jarvis")
-        QTimer.singleShot(700, lambda: self.jarvis_progress.setVisible(False))
-
     def browse_map_file(self) -> None:
         start_dir = str(self._downloads_dir())
         current = self.map_file_edit.text().strip()
@@ -582,7 +481,7 @@ class ChecklistWindow(QMainWindow):
         if not path:
             return
         self.map_file_edit.setText(path)
-        self._refresh_map_filter_options(Path(path))
+        self._refresh_map_filter_options(Path(path), async_load=True)
         self._save_settings()
 
     @staticmethod
@@ -639,6 +538,8 @@ class ChecklistWindow(QMainWindow):
             added += 1
         self.external_items = existing
         self._update_external_label()
+        if added:
+            self._set_dirty(True)
 
         if self.current_items:
             previous = self._collect_records()
@@ -660,6 +561,7 @@ class ChecklistWindow(QMainWindow):
             return
         self.external_items = []
         self._update_external_label()
+        self._set_dirty(True)
         if self.current_items:
             records = [record for record in self._collect_records() if record.kind != "ANALYZER"]
             self._replace_table_section("ANALYZER", [], records)
@@ -698,13 +600,15 @@ class ChecklistWindow(QMainWindow):
         QMessageBox.critical(self, "Errore lettura MAP", message)
 
     def _on_map_load_thread_finished(self) -> None:
+        thread = self._map_load_thread
         self._map_load_thread = None
         self._map_load_worker = None
+        if thread is not None:
+            thread.deleteLater()
 
     def refresh_preview(self, *, _loaded_map_pool: list[ChecklistItem] | None = None) -> None:
         try:
             self._save_settings()
-            base_items: list[ChecklistItem] = []
             warnings: list[str] = []
 
             map_filter = self._selected_map_filter()
@@ -712,42 +616,30 @@ class ChecklistWindow(QMainWindow):
             map_items: list[ChecklistItem] = []
             if self.map_count_spin.value() > 0:
                 if _loaded_map_pool is None:
-                    if self._selected_map_source() == "jarvis":
-                        map_path = self._jarvis_cache_path()
-                        if not map_path.exists():
-                            self.sync_jarvis_map()
-                            return
-                    else:
-                        map_path = self._selected_map_path()
+                    map_path = self._selected_map_path()
                     if map_path.exists():
                         self._start_map_load(map_path, map_filter)
                         return
 
-                if self._selected_map_source() == "jarvis":
-                    cache_path = self._jarvis_cache_path()
-                    self.map_file_edit.setText(str(cache_path))
-                    self.map_pool = list(_loaded_map_pool or [])
+                map_path = self._selected_map_path()
+                if not map_path.exists():
+                    warnings.append(
+                        "Il file MAP interno non è presente. La lista è stata creata senza controlli MAP; "
+                        "seleziona un file MAP esterno con Sfoglia per abilitarne l'estrazione."
+                    )
                 else:
-                    map_path = self._selected_map_path()
-                    if not map_path.exists():
-                        warnings.append(
-                            "Il file MAP interno non è presente. La lista è stata creata senza controlli MAP; "
-                            "seleziona un file MAP esterno con Sfoglia per abilitarne l'estrazione."
-                        )
-                    else:
-                        self.map_pool = list(_loaded_map_pool or [])
+                    self.map_pool = list(_loaded_map_pool or [])
                 if self.map_pool:
                     map_items, map_warnings = sample_items_from_pool(
                         self.map_pool,
                         self.map_count_spin.value(),
                         kind="MAP",
-                        exclude_items=base_items,
                         seed=None,
                         label="segnalazioni MAP",
                     )
                     warnings.extend(map_warnings)
 
-            used_keys = {self._control_key(item.text) for item in base_items + map_items}
+            used_keys = {self._control_key(item.text) for item in map_items}
             external_items = [item for item in self.external_items if self._control_key(item.text) not in used_keys]
             old_records = self._collect_records() if self.current_items else []
             map_records = self._records_with_saved_state(map_items, old_records)
@@ -759,6 +651,7 @@ class ChecklistWindow(QMainWindow):
                 self._replace_table_section("ANALYZER", analyzer_records, map_records)
             else:
                 self._apply_records_to_table(all_records)
+            self._set_dirty(bool(all_records))
 
             map_count = sum(1 for item in self.current_items if item.kind == "MAP")
             analyzer_count = sum(1 for item in self.current_items if item.kind == "ANALYZER")
@@ -767,7 +660,7 @@ class ChecklistWindow(QMainWindow):
                 f"{analyzer_count} controlli Analyzer = {len(self.current_items)} controlli totali. "
                 f"Pool MAP Commercial code '{map_filter or 'Tutti'}': {len(self.map_pool)}. "
                 f"Periodo: {self._map_period_description()}. "
-                f"Fonte MAP: {'JARVIS API' if self._selected_map_source() == 'jarvis' else 'file riepilogativo'}. "
+                "Fonte MAP: file riepilogativo. "
                 "Estrazione casuale a ogni aggiornamento."
             )
             if warnings:
@@ -1105,9 +998,6 @@ class ChecklistWindow(QMainWindow):
             self.map_filter_combo,
             self.map_period_combo,
             self.map_file_edit,
-            self.map_source_combo,
-            self.jarvis_token_edit,
-            self.jarvis_progress,
         ):
             field.setMinimumHeight(28)
             field.updateGeometry()
@@ -1173,6 +1063,7 @@ class ChecklistWindow(QMainWindow):
         if not currently_checked:
             self._set_result_cell(row, other_col, False)
         self.table.blockSignals(False)
+        self._set_dirty(True)
         self._update_checklist_summary()
 
     def _update_checklist_summary(self) -> None:
@@ -1232,7 +1123,8 @@ class ChecklistWindow(QMainWindow):
         return True
 
     def _on_table_item_changed(self, item: QTableWidgetItem) -> None:
-        return
+        if item is not None and item.column() == COL_NOTE:
+            self._set_dirty(True)
 
     def _ensure_preview(self) -> bool:
         if not self.current_items:
@@ -1376,7 +1268,7 @@ class ChecklistWindow(QMainWindow):
 
     def wait_for_background_tasks(self, timeout_ms: int = 5000) -> None:
         """Attende i thread ancora attivi prima della chiusura dell'applicazione."""
-        for thread in (self._pdf_thread, self._map_load_thread):
+        for thread in (self._pdf_thread, self._map_load_thread, self._filter_thread):
             if thread is not None and thread.isRunning():
                 thread.quit()
                 thread.wait(timeout_ms)
@@ -1390,7 +1282,6 @@ class ChecklistWindow(QMainWindow):
             "map_filter": self.map_filter_combo.currentText().strip() or "Tutti",
             "map_period_months": self._selected_map_period_months(),
             "map_file_path": self.map_file_edit.text().strip(),
-            "map_source": self._selected_map_source(),
             "items": [
                 {
                     "text": record.text,
@@ -1407,9 +1298,14 @@ class ChecklistWindow(QMainWindow):
             ],
         }
 
+    def _autosave_dir(self) -> Path:
+        location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+        base = Path(location) if location else (Path.home() / ".collaudo_suite")
+        return base / "autosave"
+
     def _autosave_project_path(self) -> Path:
         stem = self._safe_stem(self.order_number_edit.text(), "collaudo")
-        return self._downloads_dir() / f"checklist_autosave_{stem}.rcl.json"
+        return self._autosave_dir() / f"checklist_autosave_{stem}.rcl.json"
 
     def _write_project_payload(self, target: Path) -> Path:
         """Write project data atomically to reduce corruption risk."""
@@ -1454,6 +1350,7 @@ class ChecklistWindow(QMainWindow):
         try:
             saved_path = self._write_project_payload(target)
             self.current_project_path = saved_path
+            self._set_dirty(False)
             self.summary_label.setText(f"Lavoro salvato: {saved_path}")
             if show_confirmation:
                 QMessageBox.information(self, "Lavoro salvato", f"File creato:\n{saved_path}")
@@ -1509,10 +1406,6 @@ class ChecklistWindow(QMainWindow):
             if period_index >= 0:
                 self.map_period_combo.setCurrentIndex(period_index)
             self.map_file_edit.setText(str(data.get("map_file_path", "")))
-            source = str(data.get("map_source", "excel"))
-            source_index = self.map_source_combo.findData(source)
-            self.map_source_combo.setCurrentIndex(source_index if source_index >= 0 else 0)
-            self._update_map_source_ui()
 
             records: list[ChecklistRecord] = []
             for raw in data.get("items", []):
@@ -1548,6 +1441,7 @@ class ChecklistWindow(QMainWindow):
             self._save_settings()
             self.current_project_path = source
             self._apply_records_to_table(records)
+            self._set_dirty(False)
             map_count = sum(1 for r in records if r.kind == "MAP")
             analyzer_count = sum(1 for r in records if r.kind == "ANALYZER")
             self.summary_label.setText(
@@ -1569,18 +1463,3 @@ class ChecklistWindow(QMainWindow):
         except Exception:
             text = "File interni non disponibili."
         QMessageBox.information(self, "Info file interni", text)
-
-    def show_help(self) -> None:
-        show_guide_pdf(self)
-
-
-
-def main() -> int:
-    app = QApplication(sys.argv)
-    window = ChecklistWindow()
-    window.show()
-    return app.exec()
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
