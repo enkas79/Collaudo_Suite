@@ -122,6 +122,15 @@ class AnalyzerWindow(QMainWindow):
 
         controls_layout.addWidget(self._separator())
         controls_layout.addWidget(self._section_label("RICERCA"))
+        controls_layout.addWidget(QLabel("Profilo di ricerca"))
+        self.combo_profile = QComboBox()
+        for label, key in (("Ampio", "ampio"), ("Bilanciato", "bilanciato"),
+                           ("Restrittivo", "restrittivo"), ("Personalizzato", "custom")):
+            self.combo_profile.addItem(label, key)
+        self.combo_profile.setCurrentIndex(3)
+        enable_styled_combo_popup(self.combo_profile)
+        self.combo_profile.setToolTip("Applica parametri predefiniti, sempre modificabili.")
+        controls_layout.addWidget(self.combo_profile)
         self.txt_key = self._line_edit(placeholder="Parola chiave opzionale")
         controls_layout.addWidget(self.txt_key)
 
@@ -297,6 +306,12 @@ class AnalyzerWindow(QMainWindow):
         root.addWidget(content, 1)
         self.apply_stylesheet()
         self._load_settings()
+        self._sync_search_profile()
+        self.combo_profile.activated.connect(self._apply_search_profile)
+        for spin in self._profile_spins():
+            spin.valueChanged.connect(self._sync_search_profile)
+        self.combo_algo.currentIndexChanged.connect(self._sync_search_profile)
+        self.chk_stem.toggled.connect(self._sync_search_profile)
 
     @staticmethod
     def _section_label(text: str) -> QLabel:
@@ -329,6 +344,35 @@ class AnalyzerWindow(QMainWindow):
 
     def _toggle_sheet_field(self) -> None:
         self.txt_sheet.setEnabled(not self.chk_all_sheets.isChecked())
+
+    # Soglia keyword, soglia gruppi, occorrenze, limite esaustivo, bucket.
+    _SEARCH_PROFILES = {
+        "ampio": (50, 45, 2, 5000, 2000),
+        "bilanciato": (65, 55, 2, 5000, 1500),
+        "restrittivo": (85, 80, 3, 1800, 900),
+    }
+
+    def _profile_spins(self) -> tuple[QSpinBox, ...]:
+        return (self.spin_keyword_threshold, self.spin_thresh, self.spin_occ,
+                self.spin_exhaustive, self.spin_bucket)
+
+    def _apply_search_profile(self, index: int) -> None:
+        values = self._SEARCH_PROFILES.get(self.combo_profile.itemData(index))
+        if values is None:
+            return
+        for spin, value in zip(self._profile_spins(), values):
+            spin.setValue(value)
+        self.combo_algo.setCurrentIndex(self.combo_algo.findData("combinato"))
+        self.chk_stem.setChecked(True)
+        self._sync_search_profile()
+
+    def _sync_search_profile(self, *_args: object) -> None:
+        values = tuple(spin.value() for spin in self._profile_spins())
+        key = "custom"
+        if self.combo_algo.currentData() == "combinato" and self.chk_stem.isChecked():
+            key = next((name for name, preset in self._SEARCH_PROFILES.items()
+                        if preset == values), "custom")
+        self.combo_profile.setCurrentIndex(self.combo_profile.findData(key))
 
     def _load_settings(self) -> None:
         self.txt_start.setText(str(self.settings.value("start_cell", "14")))
