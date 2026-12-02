@@ -1,13 +1,13 @@
-# Collaudo Suite — 1.5.0
+# Collaudo Suite — 1.6.0
 
 Applicazione desktop Python/PySide6 per il collaudo software: analizza anomalie ricorrenti da file Excel, le trasforma in controlli operativi e le integra nella checklist insieme alle segnalazioni MAP.
 
-**Versione corrente:** 1.5.0 — la fonte ufficiale è [version.txt](version.txt).
+**Versione corrente:** 1.6.0 — la fonte ufficiale è [version.txt](version.txt).
 **Autore:** Enrico Martini.
 
 ## Download e requisiti
 
-- [Ultima release Windows](https://github.com/enkas79/Collaudo_Suite/releases/latest): scaricare `CollaudoSuite-Setup-1.5.0.exe` dalla [release v1.5.0](https://github.com/enkas79/Collaudo_Suite/releases/tag/v1.5.0).
+- [Ultima release Windows](https://github.com/enkas79/Collaudo_Suite/releases/latest): scaricare l'installer della versione disponibile.
 - Per l'esecuzione da sorgente: Python 3.11 o superiore, PySide6 e dipendenze in `pyproject.toml` / `requirements.txt`.
 - La distribuzione automatica dell'installer è attualmente prevista per Windows.
 
@@ -31,6 +31,18 @@ Applicazione desktop Python/PySide6 per il collaudo software: analizza anomalie 
 - Esportazione e stampa PDF in background.
 
 L'integrazione diretta con l'API JARVIS non è più disponibile dalla versione 1.5.0. Utilizzare il file MAP Excel. I riferimenti storici a JARVIS nel changelog non descrivono funzionalità attuali.
+
+## Novità della versione 1.6.0
+
+Menu Profilo di ricerca in Analyzer. Tutti i parametri restano modificabili; il profilo viene riconosciuto dai valori effettivi, anche al riavvio. Il periodo e la sorgente dati restano indipendenti.
+
+| Profilo | Keyword | Gruppi | Min. occ. | Limite n² | Max bucket |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ampio | 50 | 45 | 2 | 5000 | 2000 |
+| Bilanciato | 65 | 55 | 2 | 5000 | 1500 |
+| Restrittivo | 85 | 80 | 3 | 1800 | 900 |
+
+I tre profili usano algoritmo Combinato e stemming italiano. Personalizzato mantiene i valori correnti. Nessuna nuova dipendenza AI.
 
 ## Novità della versione 1.5.0
 
