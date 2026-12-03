@@ -104,6 +104,48 @@ class TextNormalizer:
         return NormalizedText(normalized=normalized, tokens=tokens, technical_codes=codes)
 
 
+_DECIMAL_COMMA_RE = re.compile(r"(\d),(\d)")
+_NUMBERED_TAG_RE = re.compile(
+    r"\b(?:allarm[ei]|alarm|error[ei]?|err|cod(?:ice)?)\s*[:#-]?\s*(\d+(?:\.\d+)?)\b",
+    re.IGNORECASE,
+)
+_NUMBER_TOKEN_RE = re.compile(r"\d+(?:\.\d+)?")
+_WS_RE = re.compile(r"\s+")
+
+
+def _normalize_decimal_commas(text: str) -> str:
+    return _DECIMAL_COMMA_RE.sub(r"\1.\2", str(text or "").casefold())
+
+
+def numerically_compatible(text_a: str, text_b: str) -> bool:
+    """Rifiuta l'associazione automatica di righe con codici, allarmi o parametri numerici in conflitto."""
+    norm_a = _normalize_decimal_commas(text_a)
+    norm_b = _normalize_decimal_commas(text_b)
+
+    # Numeri associati esplicitamente ad allarmi/errori/codici di qualunque lunghezza.
+    tags_a = set(_NUMBERED_TAG_RE.findall(norm_a))
+    tags_b = set(_NUMBERED_TAG_RE.findall(norm_b))
+    if tags_a and tags_b and tags_a.isdisjoint(tags_b):
+        return False
+
+    # Codici tecnici alfanumerici (es. E32.0 vs E32.1, DM30 vs DM31): conflitto se entrambi hanno codici non condivisi.
+    codes_a = TextNormalizer.extract_technical_codes(norm_a)
+    codes_b = TextNormalizer.extract_technical_codes(norm_b)
+    if (codes_a - codes_b) and (codes_b - codes_a):
+        return False
+
+    # Testi con identica struttura verbale ma valori/indici numerici diversi (es. "Sensore 1" vs "Sensore 2").
+    nums_a = _NUMBER_TOKEN_RE.findall(norm_a)
+    nums_b = _NUMBER_TOKEN_RE.findall(norm_b)
+    if nums_a and nums_b and nums_a != nums_b:
+        skel_a = _WS_RE.sub(" ", _NUMBER_TOKEN_RE.sub(" <n> ", norm_a)).strip()
+        skel_b = _WS_RE.sub(" ", _NUMBER_TOKEN_RE.sub(" <n> ", norm_b)).strip()
+        if skel_a == skel_b:
+            return False
+
+    return True
+
+
 def short_label(text: str, max_words: int = 5, max_chars: int = 55) -> str:
     words = str(text or "").split()
     label = " ".join(words[:max_words]) if words else "N/D"

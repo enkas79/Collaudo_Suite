@@ -3,7 +3,7 @@
   "categorie": [
     {
       "categoria": "Meccanica",
-      "pattern": "\\b(?:mandrin\\w*|flang\\w*|cuscinet\\w*|pattin\\w*|cremaglier\\w*|soffiett\\w*|serraggi\\w*|spinat\\w*|cernier\\w*|riduttor\\w*|carter\\w*)\\b"
+      "pattern": "\\b(?:mandrin\\w*|flang\\w*|cuscinet\\w*|pattin\\w*|cremaglier\\w*|soffiett\\w*|serraggi\\w*|spinat\\w*|cernier\\w*|riduttor\\w*|carter\\w*|banc\\w*|disc\\w*|utensil\\w*|adattator\\w*|spall\\w*|trav\\w*|gran[oi]\\w*|vit[ei]\\w*|support\\w*|filettat\\w*|tapp\\w*|palo)\\b"
     },
     {
       "categoria": "Geometria / metrologia",
@@ -15,7 +15,7 @@
     },
     {
       "categoria": "Software / CNC",
-      "pattern": "\\b(?:cnc|plc|fknc|quicam|quicut|quitool|sinumerik|software|programma|post.?processor|hmi|override|allarm\\w*|jog|mda)\\b"
+      "pattern": "\\b(?:cnc|plc|fknc|quicam|quicut|quitool|sinumerik|software|programma|post.?processor|hmi|override|allarm\\w*|jog|mda|ravvivatur\\w*|cicl\\w*|tagli\\w*|parametr\\w*|sensor\\w*|bypass\\w*|tastator\\w*|dm\\d+|pulsantier\\w*|selettor\\w*|asse\\s+[a-z])\\b"
     },
     {
       "categoria": "Idraulica / pneumatica",
@@ -31,7 +31,7 @@
     },
     {
       "categoria": "Documentazione",
-      "pattern": "\\b(?:scheda (?:di )?collaudo|documentazion\\w*|manual\\w*|check.?list|archiv\\w*|backup|licenz\\w*)\\b"
+      "pattern": "\\b(?:scheda (?:di )?collaudo|documentazion\\w*|manual\\w*|check.?list|archiv\\w*|backup|licenz\\w*|modulo\\w*|cm\\d+|prova\\s*\\d+|sheda\\s+collaudo|etichett\\w*|targhett\\w*|adesiv\\w*|siglatur\\w*|incomplet\\w*|non\\s+(?:compilat\\w*|firmat\\w*|eseguit\\w*))\\b"
     },
     {
       "categoria": "Visione / laser",

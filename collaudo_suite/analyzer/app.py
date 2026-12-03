@@ -770,6 +770,7 @@ class AnalyzerWindow(QMainWindow):
         worker = self.worker
         self.worker = None
         if worker is not None:
+            worker.wait(2000)
             worker.deleteLater()
 
     def _append_log(self, message: str) -> None:
@@ -982,7 +983,7 @@ class AnalyzerWindow(QMainWindow):
         start_dir = self._last_dir if self._last_dir and Path(self._last_dir).exists() else str(self._downloads_dir())
         path, selected_filter = QFileDialog.getSaveFileName(
             self, "Salva report", str(Path(start_dir) / "Report_Analisi"),
-            "Excel (*.xlsx);;Word (*.docx);;Text (*.txt);;CSV (*.csv)",
+            "Excel (*.xlsx);;PDF (*.pdf);;Word (*.docx);;Text (*.txt);;CSV (*.csv)",
         )
         if not path:
             return
@@ -1034,6 +1035,7 @@ class AnalyzerWindow(QMainWindow):
         self._export_thread = None
         self._export_worker = None
         if thread is not None:
+            thread.wait(2000)
             thread.deleteLater()
 
     def send_controls_to_checklist(self) -> None:
@@ -1049,10 +1051,10 @@ class AnalyzerWindow(QMainWindow):
         return Path(location) if location else Path.home() / "Downloads"
 
     def wait_for_background_tasks(self, timeout_ms: int = 5000) -> None:
-        if self.worker is not None and self.worker.isRunning():
+        if self.worker is not None and not self.worker.isFinished():
             self.worker.stop()
             self.worker.wait(timeout_ms)
-        if self._export_thread is not None and self._export_thread.isRunning():
+        if self._export_thread is not None and not self._export_thread.isFinished():
             self._export_thread.quit()
             self._export_thread.wait(timeout_ms)
 

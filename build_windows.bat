@@ -19,7 +19,9 @@ python -m PyInstaller --noconfirm --clean --windowed ^
   --hidden-import collaudo_suite.checklist.data ^
   --add-data "collaudo_suite\checklist\data;collaudo_suite\checklist\data" ^
   --add-data "collaudo_suite\assets\Guida_operativa_Collaudo_Suite.pdf;collaudo_suite\assets" ^
-  --add-data "collaudo_suite\assets\*.png;collaudo_suite\assets" ^
+  --add-data "collaudo_suite\assets\app_icon.png;collaudo_suite\assets" ^
+  --add-data "collaudo_suite\assets\spin_up.png;collaudo_suite\assets" ^
+  --add-data "collaudo_suite\assets\spin_down.png;collaudo_suite\assets" ^
   --add-data "version.txt;." ^
   run_suite.py
 

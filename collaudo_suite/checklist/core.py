@@ -4,6 +4,7 @@ import calendar
 import random
 import re
 import sys
+import threading
 import urllib.parse
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -831,6 +832,41 @@ def _pdf_paragraph(text: str, style):
     return Paragraph(safe, style)
 
 
+def _pdf_ticket_paragraph(ticket_number: str, ticket_url: str, style):
+    from reportlab.platypus import Paragraph
+
+    label = str(ticket_number or "").strip()
+    safe_url = _sanitize_ticket_url(ticket_url)
+    if label and safe_url:
+        href = xml_escape(safe_url, {'"': "&quot;"})
+        return Paragraph(f'<link href="{href}" color="#1D4ED8"><u>{xml_escape(label)}</u></link>', style)
+    return _pdf_paragraph(label, style)
+
+
+_PDF_FONT_LOCK = threading.Lock()
+
+
+def _register_checklist_pdf_fonts() -> tuple[str, str]:
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    candidates = [
+        (Path("C:/Windows/Fonts/arial.ttf"), Path("C:/Windows/Fonts/arialbd.ttf")),
+        (
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        ),
+    ]
+    with _PDF_FONT_LOCK:
+        for regular, bold in candidates:
+            if regular.is_file() and bold.is_file():
+                if "ChecklistSans" not in pdfmetrics.getRegisteredFontNames():
+                    pdfmetrics.registerFont(TTFont("ChecklistSans", str(regular)))
+                    pdfmetrics.registerFont(TTFont("ChecklistSans-Bold", str(bold)))
+                return "ChecklistSans", "ChecklistSans-Bold"
+    return "Helvetica", "Helvetica-Bold"
+
+
 def export_pdf(
     items: Sequence[ChecklistRecord | ChecklistItem],
     output_path: str | Path,
@@ -846,18 +882,49 @@ def export_pdf(
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
+    from reportlab.pdfgen import canvas as pdf_canvas
     from reportlab.platypus import SimpleDocTemplate, Spacer, Table, TableStyle
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    font_reg, font_bold = _register_checklist_pdf_fonts()
+    commessa = _header_value(header_info, "numero_commessa") or _header_value(header_info, "tipo_macchina")
+
+    class _ChecklistNumberedCanvas(pdf_canvas.Canvas):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._saved_page_states = []
+
+        def showPage(self):
+            self._saved_page_states.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            total_pages = len(self._saved_page_states)
+            for state in self._saved_page_states:
+                self.__dict__.update(state)
+                self._draw_footer(total_pages)
+                super().showPage()
+            super().save()
+
+        def _draw_footer(self, page_count: int) -> None:
+            self.saveState()
+            self.setStrokeColor(colors.HexColor("#CBD5E1"))
+            self.line(10 * mm, 9.5 * mm, 287 * mm, 9.5 * mm)
+            self.setFont(font_reg, 7.2)
+            self.setFillColor(colors.HexColor("#475569"))
+            left_note = f"{title} | Commessa: {commessa}" if commessa else title
+            self.drawString(10 * mm, 5.5 * mm, left_note)
+            self.drawRightString(287 * mm, 5.5 * mm, f"Pag. {self._pageNumber} di {page_count}")
+            self.restoreState()
 
     doc = SimpleDocTemplate(
         str(output_path),
         pagesize=landscape(A4),
         leftMargin=10 * mm,
         rightMargin=10 * mm,
-        topMargin=12 * mm,
-        bottomMargin=11 * mm,
+        topMargin=11 * mm,
+        bottomMargin=13 * mm,
         title=title,
         author="Collaudo Suite",
     )
@@ -866,60 +933,106 @@ def export_pdf(
     title_style = ParagraphStyle(
         "ChecklistTitle",
         parent=styles["Title"],
-        fontName="Helvetica-Bold",
+        fontName=font_bold,
         fontSize=15,
         leading=18,
+        textColor=colors.HexColor("#1E3A5F"),
         alignment=TA_CENTER,
-        spaceAfter=6,
+        spaceAfter=5,
     )
     meta_style = ParagraphStyle(
         "ChecklistMeta",
         parent=styles["Normal"],
-        fontName="Helvetica",
+        fontName=font_reg,
         fontSize=8,
-        leading=10,
+        leading=10.5,
+        textColor=colors.HexColor("#334155"),
         alignment=TA_LEFT,
-        spaceAfter=6,
+        spaceAfter=4,
     )
     header_style = ParagraphStyle(
         "ChecklistHeader",
         parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=7.5,
-        leading=9,
+        fontName=font_bold,
+        fontSize=7.6,
+        leading=9.2,
+        textColor=colors.white,
         alignment=TA_CENTER,
+    )
+    section_style = ParagraphStyle(
+        "ChecklistSection",
+        parent=styles["Normal"],
+        fontName=font_bold,
+        fontSize=8.0,
+        leading=9.8,
+        textColor=colors.HexColor("#1E3A5F"),
+        alignment=TA_LEFT,
     )
     cell_style = ParagraphStyle(
         "ChecklistCell",
         parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=7.3,
-        leading=8.6,
+        fontName=font_reg,
+        fontSize=7.4,
+        leading=9.0,
+        textColor=colors.HexColor("#1E293B"),
         alignment=TA_LEFT,
     )
     center_style = ParagraphStyle(
         "ChecklistCenter",
         parent=cell_style,
         alignment=TA_CENTER,
-        fontName="Helvetica-Bold",
+        fontName=font_bold,
     )
 
     header_data = [
-        [_pdf_paragraph("Collaudatore", header_style), _pdf_paragraph("Reparto", header_style), _pdf_paragraph("Data", header_style), _pdf_paragraph("Numero Commessa", header_style)],
+        [
+            _pdf_paragraph("Collaudatore", header_style),
+            _pdf_paragraph("Reparto", header_style),
+            _pdf_paragraph("Data", header_style),
+            _pdf_paragraph("Numero Commessa", header_style),
+        ],
         [
             _pdf_paragraph(_header_value(header_info, "collaudatore"), cell_style),
             _pdf_paragraph(_header_value(header_info, "reparto"), cell_style),
-            _pdf_paragraph(_header_value(header_info, "data"), cell_style),
-            _pdf_paragraph(_header_value(header_info, "numero_commessa") or _header_value(header_info, "tipo_macchina"), cell_style),
+            _pdf_paragraph(_header_value(header_info, "data"), center_style),
+            _pdf_paragraph(commessa, cell_style),
         ],
     ]
-    header_table = Table(header_data, colWidths=[70 * mm, 55 * mm, 35 * mm, 70 * mm])
+    header_table = Table(header_data, colWidths=[70 * mm, 60 * mm, 35 * mm, 110 * mm])
     header_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EDEDED")),
-        ("GRID", (0, 0), (-1, -1), 0.45, colors.black),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#F8FAFC")),
+        ("GRID", (0, 0), (-1, -1), 0.45, colors.HexColor("#94A3B8")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 3),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        ("LEFTPADDING", (0, 0), (-1, -1), 4),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5),
+    ]))
+
+    records = [_record_fields(item_obj) for item_obj in items]
+    total_count = len(records)
+    pass_count = sum(1 for r in records if r.result.casefold().strip() == "pass")
+    nopass_count = sum(1 for r in records if r.result.casefold().strip() == "no pass")
+    pending_count = total_count - pass_count - nopass_count
+
+    summary_bar = Table(
+        [[
+            _pdf_paragraph(f"Controlli totali: {total_count}", cell_style),
+            _pdf_paragraph(f"Pass: {pass_count}", cell_style),
+            _pdf_paragraph(f"No pass: {nopass_count}", cell_style),
+            _pdf_paragraph(f"Da compilare: {pending_count}", cell_style),
+        ]],
+        colWidths=[68.75 * mm] * 4,
+    )
+    summary_bar.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), colors.HexColor("#F1F5F9")),
+        ("BACKGROUND", (1, 0), (1, 0), colors.HexColor("#DCFCE7")),
+        ("BACKGROUND", (2, 0), (2, 0), colors.HexColor("#FEE2E2") if nopass_count else colors.HexColor("#F1F5F9")),
+        ("BACKGROUND", (3, 0), (3, 0), colors.HexColor("#FEF3C7") if pending_count else colors.HexColor("#F1F5F9")),
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
         ("TOPPADDING", (0, 0), (-1, -1), 3),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
     ]))
@@ -929,7 +1042,7 @@ def export_pdf(
         meta_lines.append(f"Sorgente random: {source_random}")
     if seed is not None:
         meta_lines.append(f"Seed casuale: {seed}")
-    meta_lines.append("I controlli Pass / No pass sono quelli selezionati nel programma.")
+    meta_lines.append("Gli esiti Pass / No pass e le note riflettono la compilazione nella suite.")
 
     data = [[
         _pdf_paragraph("N.", header_style),
@@ -940,34 +1053,42 @@ def export_pdf(
         _pdf_paragraph("No pass", header_style),
         _pdf_paragraph("Note", header_style),
     ]]
-    section_style_commands = []
+    extra_style_commands = []
     last_kind = None
     display_idx = 1
-    for item_obj in items:
-        item = _record_fields(item_obj)
+    for item in records:
         if item.kind != last_kind:
             section_row_index = len(data)
             data.append([
-                _pdf_paragraph(_kind_section_label(item.kind), header_style),
+                _pdf_paragraph(_kind_section_label(item.kind), section_style),
                 "", "", "", "", "", "",
             ])
-            section_style_commands.extend([
+            extra_style_commands.extend([
                 ("SPAN", (0, section_row_index), (-1, section_row_index)),
-                ("BACKGROUND", (0, section_row_index), (-1, section_row_index), colors.HexColor("#E7E6E6")),
-                ("TEXTCOLOR", (0, section_row_index), (-1, section_row_index), colors.black),
-                ("FONTNAME", (0, section_row_index), (-1, section_row_index), "Helvetica-Bold"),
+                ("BACKGROUND", (0, section_row_index), (-1, section_row_index), colors.HexColor("#E2E8F0")),
                 ("ALIGN", (0, section_row_index), (-1, section_row_index), "LEFT"),
             ])
             last_kind = item.kind
+        row_index = len(data)
+        pass_mark = _pass_text(item.result, "Pass")
+        nopass_mark = _pass_text(item.result, "No pass")
         data.append([
             _pdf_paragraph(str(display_idx), center_style),
             _pdf_paragraph(item.kind, center_style),
-            _pdf_paragraph(item.ticket_number, center_style),
+            _pdf_ticket_paragraph(item.ticket_number, item.ticket_url, center_style),
             _pdf_paragraph(item.text, cell_style),
-            _pdf_paragraph(_pass_text(item.result, "Pass"), center_style),
-            _pdf_paragraph(_pass_text(item.result, "No pass"), center_style),
+            _pdf_paragraph(pass_mark, center_style),
+            _pdf_paragraph(nopass_mark, center_style),
             _pdf_paragraph(item.note, cell_style),
         ])
+        if display_idx % 2 == 0:
+            extra_style_commands.append(("BACKGROUND", (0, row_index), (-1, row_index), colors.HexColor("#F8FAFC")))
+        if pass_mark:
+            extra_style_commands.append(("BACKGROUND", (4, row_index), (4, row_index), colors.HexColor("#DCFCE7")))
+            extra_style_commands.append(("TEXTCOLOR", (4, row_index), (4, row_index), colors.HexColor("#166534")))
+        if nopass_mark:
+            extra_style_commands.append(("BACKGROUND", (5, row_index), (5, row_index), colors.HexColor("#FEE2E2")))
+            extra_style_commands.append(("TEXTCOLOR", (5, row_index), (5, row_index), colors.HexColor("#991B1B")))
         display_idx += 1
 
     table = Table(
@@ -977,35 +1098,47 @@ def export_pdf(
         splitByRow=True,
     )
     table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EDEDED")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.black),
-        ("GRID", (0, 0), (-1, -1), 0.45, colors.black),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+        ("GRID", (0, 0), (-1, -1), 0.45, colors.HexColor("#94A3B8")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (0, 0), (2, -1), "CENTER"),
         ("ALIGN", (4, 0), (5, -1), "CENTER"),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 7.2),
-        ("LEFTPADDING", (0, 0), (-1, -1), 2.5),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 2.5),
-        ("TOPPADDING", (0, 0), (-1, -1), 3.0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.0),
-        *section_style_commands,
+        ("LEFTPADDING", (0, 0), (-1, -1), 3),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 3.2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 3.2),
+        *extra_style_commands,
+    ]))
+
+    sign_table = Table(
+        [[
+            _pdf_paragraph("Esito complessivo collaudo:  [ ] Conforme   [ ] Conforme con riserve   [ ] Non conforme", cell_style),
+            _pdf_paragraph("Firma collaudatore: ________________________________", cell_style),
+        ]],
+        colWidths=[165 * mm, 110 * mm],
+    )
+    sign_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F8FAFC")),
+        ("GRID", (0, 0), (-1, -1), 0.45, colors.HexColor("#94A3B8")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
     ]))
 
     story = [
         _pdf_paragraph(title, title_style),
         header_table,
         Spacer(1, 2 * mm),
-        _pdf_paragraph("<br/>".join(meta_lines), meta_style),
-        Spacer(1, 2 * mm),
+        summary_bar,
+        Spacer(1, 1.5 * mm),
+        _pdf_paragraph(" | ".join(meta_lines), meta_style),
+        Spacer(1, 1.5 * mm),
         table,
+        Spacer(1, 3 * mm),
+        sign_table,
     ]
 
-    def _footer(canvas, document):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 7)
-        canvas.drawRightString(document.pagesize[0] - 10 * mm, 6 * mm, f"Pag. {document.page}")
-        canvas.restoreState()
-
-    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+    doc.build(story, canvasmaker=_ChecklistNumberedCanvas)
     return output_path

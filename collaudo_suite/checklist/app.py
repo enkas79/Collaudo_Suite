@@ -423,6 +423,7 @@ class ChecklistWindow(QMainWindow):
         self._filter_thread = None
         self._filter_worker = None
         if thread is not None:
+            thread.wait(2000)
             thread.deleteLater()
 
     def _load_settings(self) -> None:
@@ -628,6 +629,7 @@ class ChecklistWindow(QMainWindow):
         self._map_load_thread = None
         self._map_load_worker = None
         if thread is not None:
+            thread.wait(2000)
             thread.deleteLater()
 
     def refresh_preview(self, *, _loaded_map_pool: list[ChecklistItem] | None = None) -> None:
@@ -1271,6 +1273,7 @@ class ChecklistWindow(QMainWindow):
         self._pdf_thread = None
         self._pdf_worker = None
         if thread is not None:
+            thread.wait(2000)
             thread.deleteLater()
 
     def _on_pdf_export_finished(self, pdf_path: str) -> None:
@@ -1307,7 +1310,7 @@ class ChecklistWindow(QMainWindow):
     def wait_for_background_tasks(self, timeout_ms: int = 5000) -> None:
         """Attende i thread ancora attivi prima della chiusura dell'applicazione."""
         for thread in (self._pdf_thread, self._map_load_thread, self._filter_thread):
-            if thread is not None and thread.isRunning():
+            if thread is not None and not thread.isFinished():
                 thread.quit()
                 thread.wait(timeout_ms)
 

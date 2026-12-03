@@ -185,7 +185,6 @@ class LocalEncoder:
 
 
 _NEG_RE = re.compile(r'\b(?:non|not)\s+')
-_ALARM = re.compile(r'\b(?:allarm[ei]|alarm)\s*[:#-]?\s*(\d{4,})\b', re.IGNORECASE)
 _OVERRIDE = re.compile(r'\boverride\s*([><=]+)\s*(\d+(?:[.,]\d+)?)')
 _DOC = re.compile(r'\b(?:scheda|documentazione|collaudo|strumenti)\b')
 _MECH_RE = re.compile(r'\bmeccanic[oaie]\b')
@@ -193,12 +192,13 @@ _ELEC_RE = re.compile(r'\belettric[oahei]+\b')
 
 
 def compatible(a, b):
+    from .text_utils import numerically_compatible
+
     a, b = key(a), key(b)
     # Conservative guard: only an explicit negation of the same expression.
     if len(_NEG_RE.findall(a)) != len(_NEG_RE.findall(b)) and _NEG_RE.sub('', a) == _NEG_RE.sub('', b):
         return False
-    alarms_a, alarms_b = set(_ALARM.findall(a)), set(_ALARM.findall(b))
-    if alarms_a and alarms_b and alarms_a.isdisjoint(alarms_b):
+    if not numerically_compatible(a, b):
         return False
     override_a = {(op, val.replace(',', '.')) for op, val in _OVERRIDE.findall(a)}
     override_b = {(op, val.replace(',', '.')) for op, val in _OVERRIDE.findall(b)}

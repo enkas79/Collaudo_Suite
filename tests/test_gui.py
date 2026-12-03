@@ -124,6 +124,8 @@ class SuiteGuiTests(unittest.TestCase):
         self.assertTrue(guide_pdf_path().is_file())
         dialog = GuidePdfDialog(self.window)
         self.addCleanup(dialog.deleteLater)
+        self.addCleanup(dialog.close)
+        self.addCleanup(dialog.document.close)
         self.assertGreater(dialog.document.pageCount(), 0)
 
     def test_sidebar_combo_popups_use_styled_delegate(self):
@@ -352,6 +354,7 @@ class SuiteGuiTests(unittest.TestCase):
             ):
                 analyzer = AnalyzerWindow()
                 self.addCleanup(analyzer.deleteLater)
+                self.addCleanup(analyzer.close)
                 analyzer.txt_start.setText("20")
                 analyzer.spin_thresh.setValue(80)
                 analyzer._save_settings()
@@ -359,6 +362,7 @@ class SuiteGuiTests(unittest.TestCase):
 
                 reloaded = AnalyzerWindow()
                 self.addCleanup(reloaded.deleteLater)
+                self.addCleanup(reloaded.close)
                 self.assertEqual(reloaded.txt_start.text(), "20")
                 self.assertEqual(reloaded.spin_thresh.value(), 80)
 

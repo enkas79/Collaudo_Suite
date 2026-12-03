@@ -17,7 +17,7 @@ from .similarity import (
     count_candidate_pairs,
     partial_score,
 )
-from .text_utils import TextNormalizer, short_label
+from .text_utils import TextNormalizer, numerically_compatible, short_label
 
 
 class AnalysisCancelled(Exception):
@@ -432,6 +432,8 @@ class ExcelAnalyzer:
                 r2 = records[j]
                 if not compatible_for_comparison(r1.tokens, r2.tokens, r1.normalized_text, r2.normalized_text):
                     continue
+                if not numerically_compatible(r1.original_text, r2.original_text):
+                    continue
 
                 score = calculate_similarity(
                     r1.normalized_text,
@@ -573,6 +575,8 @@ class ExcelAnalyzer:
                 coherent.append((idx, 100.0))
                 continue
             record = records[idx]
+            if not numerically_compatible(representative.original_text, record.original_text):
+                continue
             score = calculate_similarity(
                 representative.normalized_text,
                 record.normalized_text,

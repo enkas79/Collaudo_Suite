@@ -25,6 +25,10 @@ def test_rule_classification_and_aggregation():
     assert rules.aggregate([hi, normal])['PRIORITA PROPOSTA'] == 'Prioritaria'
     assert 'Geometria / metrologia' in rules.aggregate([hi, normal])['CATEGORIA PROPOSTA']
     assert rules.classify('Descrizione non riconosciuta')['CATEGORIA PROPOSTA'] == 'Non classificata'
+    assert 'Visione / laser' in rules.classify('Fotocamera non riconosce bollino su lastra acquisita')['CATEGORIA PROPOSTA']
+    assert 'Meccanica' in rules.classify('Vite spalla bancale allentata')['CATEGORIA PROPOSTA']
+    assert 'Software / CNC' in rules.classify('Tastatore DM30 asse X in errore')['CATEGORIA PROPOSTA']
+    assert 'Documentazione' in rules.classify('Etichetta e modulo CM12 incompleti')['CATEGORIA PROPOSTA']
 
 
 def test_custom_rules_and_validation(tmp_path):
@@ -81,8 +85,20 @@ def test_end_to_end_flags_singletons_and_export(tmp_path, stub_encoder):
     xlsx=tmp_path/'report.xlsx'; export_report(report, str(xlsx), 'Excel')
     wb=load_workbook(xlsx, read_only=True)
     assert 'Da riesaminare' in wb.sheetnames
+    assert 'Grafico' in wb.sheetnames
     assert wb['Da riesaminare'].max_row == 3
+    assert wb['Metadati'].max_column == 3
     wb.close()
+
+    docx_path=tmp_path/'report.docx'; export_report(report, str(docx_path), 'Word')
+    from docx import Document
+    word_doc = Document(docx_path)
+    assert len(word_doc.tables) >= 4
+    assert len(word_doc.inline_shapes) >= 1
+
+    pdf_path=tmp_path/'report.pdf'; export_report(report, str(pdf_path), 'PDF')
+    assert pdf_path.read_bytes().startswith(b'%PDF')
+
     outputs=export_report(report,str(tmp_path/'report.csv'),'CSV')
     assert any(p.endswith('_da_riesaminare.csv') for p in outputs)
     # Keyword must not surface unrelated ungrouped rows.

@@ -633,6 +633,88 @@ class OptimizationRegressionTests(unittest.TestCase):
             reloaded = import_controls(xlsx_path)
             self.assertEqual(reloaded[0].control, "Controllo sporco XML")
 
+    def test_numeric_and_technical_code_differences_are_not_merged(self):
+        from collaudo_suite.analyzer.text_utils import numerically_compatible
+
+        self.assertFalse(numerically_compatible("Allarme 102 pompa olio", "Allarme 103 pompa olio"))
+        self.assertFalse(numerically_compatible("Errore E32.0 blocco mandrino", "Errore E32.1 blocco mandrino"))
+        self.assertFalse(numerically_compatible("Sensore 1 non risponde", "Sensore 2 non risponde"))
+        self.assertTrue(numerically_compatible("Allarme con override > 10,5", "Allarme con override > 10.5"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "numbered_rows.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Punti Aperti"
+            sheet.append(["ColA", "Anomalia"])
+            for offset, text in enumerate(
+                [
+                    "Sensore 1 non risponde",
+                    "Sensore 2 non risponde",
+                    "Errore E32.0 mandrino",
+                    "Errore E32.1 mandrino",
+                    "Perdita olio raccordo idraulico",
+                    "Perdita olio sul raccordo idraulico",
+                ],
+                start=2,
+            ):
+                sheet.cell(row=offset, column=2, value=text)
+            workbook.save(path)
+
+            report = ExcelAnalyzer().run(
+                AnalysisParams(
+                    files=[str(path)],
+                    algorithm="combinato",
+                    threshold=50,
+                    min_occurrences=2,
+                    period_months=0,
+                    start_cell="B2",
+                    target_col="B",
+                    date_col="Z",
+                    sheet_name="Punti Aperti",
+                    stemming=False,
+                )
+            )
+        self.assertEqual(len(report.summary), 1)
+        self.assertIn("olio", report.summary[0]["CONCETTO PRINCIPALE DEL GRUPPO"].lower())
+
+    def test_checklist_export_pdf_generates_valid_pdf_with_unicode_and_links(self):
+        from collaudo_suite.checklist.core import ChecklistRecord, export_pdf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_pdf = Path(tmp) / "checklist_out.pdf"
+            records = [
+                ChecklistRecord(
+                    text="Verificare pressione ≥ 5 bar e flusso → OK",
+                    source="MAP",
+                    kind="MAP",
+                    result="Pass",
+                    note="Misura rilevata: 5,2 bar ✓",
+                    ticket_number="12345",
+                    ticket_url="https://example.invalid/ticket/12345",
+                ),
+                ChecklistRecord(
+                    text="Controllo barriera di sicurezza",
+                    source="Analyzer",
+                    kind="ANALYZER",
+                    result="No pass",
+                    note="Ripristino necessario Δt > 2s",
+                ),
+            ]
+            result_path = export_pdf(
+                records,
+                out_pdf,
+                header_info={
+                    "collaudatore": "Mario Rossi",
+                    "reparto": "Collaudo Finale",
+                    "data": "03/12/2026",
+                    "numero_commessa": "C-2026-01",
+                },
+            )
+            payload = result_path.read_bytes()
+        self.assertTrue(payload.startswith(b"%PDF"))
+        self.assertGreater(len(payload), 2500)
+
 
 if __name__ == "__main__":
     unittest.main()
