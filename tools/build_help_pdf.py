@@ -3,17 +3,20 @@ from __future__ import annotations
 import ast
 from html.parser import HTMLParser
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
     BaseDocTemplate,
     Frame,
+    Image,
     KeepTogether,
     PageBreak,
     PageTemplate,
@@ -21,11 +24,7 @@ from reportlab.platypus import (
     Spacer,
     Table,
     TableStyle,
-    Image,
 )
-from reportlab.lib.utils import ImageReader
-from xml.sax.saxutils import escape
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "collaudo_suite" / "help_dialog.py"
@@ -33,6 +32,7 @@ OUTPUT = ROOT / "output" / "pdf" / "Guida_operativa_Collaudo_Suite.pdf"
 CHAPTERS = [
     ("Processo completo", "_workflow_html"),
     ("Analyzer anomalie", "_analyzer_html"),
+    ("Memoria, classificazione e priorità", "_memory_html"),
     ("Creazione dei controlli", "_controls_html"),
     ("Checklist e MAP/JARVIS", "_checklist_html"),
     ("Salvataggio, PDF e risoluzione problemi", "_save_output_html"),
@@ -75,6 +75,9 @@ class SectionParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "hr" and attrs.get("class") == "pagebreak":
+            self.story.append(PageBreak())
+            return
         if tag == "img" and self.capture is None:
             source = str(attrs.get("src", "")).strip()
             image_path = self.assets_dir / Path(source).name
@@ -145,7 +148,7 @@ class SectionParser(HTMLParser):
             self.table_cell[1].append(value)
 
     def _finish_capture(self):
-        tag, parts, css_class, *extra = self.capture
+        tag, parts, _css_class, *extra = self.capture
         markup = "".join(parts).strip()
         self.capture = None
         if not markup:
@@ -170,13 +173,13 @@ class SectionParser(HTMLParser):
         if not rows:
             return
         columns = max(map(len, rows))
-        width = 170 * mm / columns
-        table = Table(rows, colWidths=[width] * columns, repeatRows=1, hAlign="LEFT")
+        widths = {2: [46, 124], 3: [42, 42, 86], 4: [65, 35, 35, 35]}.get(columns, [170 / columns] * columns)
+        table = Table(rows, colWidths=[w * mm for w in widths], repeatRows=1, hAlign="LEFT")
         table.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eaf2f7")),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.HexColor("#19364a")),
             ("GRID", (0, 0), (-1, -1), 0.45, colors.HexColor("#cbd6de")),
-            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("LEFTPADDING", (0, 0), (-1, -1), 6),
             ("RIGHTPADDING", (0, 0), (-1, -1), 6),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
@@ -195,26 +198,40 @@ class SectionParser(HTMLParser):
 def main():
     regular = Path("C:/Windows/Fonts/arial.ttf")
     bold = Path("C:/Windows/Fonts/arialbd.ttf")
+    if not regular.is_file():
+        regular = Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf")
+        bold = Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")
     pdfmetrics.registerFont(TTFont("GuideArial", str(regular)))
     pdfmetrics.registerFont(TTFont("GuideArial-Bold", str(bold)))
+    pdfmetrics.registerFontFamily("GuideArial", normal="GuideArial", bold="GuideArial-Bold", italic="GuideArial", boldItalic="GuideArial-Bold")
     sample = getSampleStyleSheet()
     styles = {
         "h1": ParagraphStyle("GuideH1", parent=sample["Heading1"], fontName="GuideArial-Bold", fontSize=19, leading=23, textColor=colors.HexColor("#19364a"), spaceAfter=8),
         "h2": ParagraphStyle("GuideH2", parent=sample["Heading2"], fontName="GuideArial-Bold", fontSize=13, leading=16, textColor=colors.HexColor("#2878a8"), spaceBefore=10, spaceAfter=5, keepWithNext=True),
         "h3": ParagraphStyle("GuideH3", parent=sample["Heading3"], fontName="GuideArial-Bold", fontSize=10.5, leading=13, textColor=colors.HexColor("#334e5c"), spaceBefore=7, spaceAfter=3, keepWithNext=True),
-        "body": ParagraphStyle("GuideBody", parent=sample["BodyText"], fontName="GuideArial", fontSize=9, leading=12.2, textColor=colors.HexColor("#243442"), spaceAfter=3),
-        "callout": ParagraphStyle("GuideCallout", parent=sample["BodyText"], fontName="GuideArial", fontSize=9, leading=12.2, textColor=colors.HexColor("#243442"), backColor=colors.HexColor("#eef6fb"), borderColor=colors.HexColor("#b9d9ec"), borderWidth=0.6, borderPadding=7, spaceBefore=5, spaceAfter=8),
-        "th": ParagraphStyle("GuideTH", fontName="GuideArial-Bold", fontSize=8, leading=10, textColor=colors.HexColor("#19364a")),
-        "td": ParagraphStyle("GuideTD", fontName="GuideArial", fontSize=7.7, leading=10, textColor=colors.HexColor("#243442")),
+        "body": ParagraphStyle("GuideBody", parent=sample["BodyText"], fontName="GuideArial", fontSize=10.5, leading=14.2, textColor=colors.HexColor("#243442"), spaceAfter=3),
+        "callout": ParagraphStyle("GuideCallout", parent=sample["BodyText"], fontName="GuideArial", fontSize=10.5, leading=14.2, textColor=colors.HexColor("#243442"), backColor=colors.HexColor("#eef6fb"), borderColor=colors.HexColor("#b9d9ec"), borderWidth=0.6, borderPadding=7, spaceBefore=5, spaceAfter=8),
+        "th": ParagraphStyle("GuideTH", fontName="GuideArial-Bold", fontSize=9.5, leading=12.2, textColor=colors.HexColor("#19364a")),
+        "td": ParagraphStyle("GuideTD", fontName="GuideArial", fontSize=9.3, leading=12.2, textColor=colors.HexColor("#243442")),
     }
+    version = (ROOT / "version.txt").read_text(encoding="utf-8").strip() or "0.0.0"
     sections = source_sections()
-    story = [Spacer(1, 28 * mm), Paragraph("COLLAUDO SUITE", ParagraphStyle("Cover", fontName="GuideArial-Bold", fontSize=27, leading=32, alignment=TA_CENTER, textColor=colors.HexColor("#19364a"))), Spacer(1, 5 * mm), Paragraph("Guida operativa completa", ParagraphStyle("Sub", fontName="GuideArial", fontSize=16, leading=20, alignment=TA_CENTER, textColor=colors.HexColor("#2878a8"))), Spacer(1, 9 * mm), Paragraph("Manuale unico per Analyzer anomalie, preparazione dei controlli, Checklist, MAP/JARVIS, salvataggio e PDF.", ParagraphStyle("Intro", fontName="GuideArial", fontSize=11, leading=16, alignment=TA_CENTER, textColor=colors.HexColor("#334e5c"))), Spacer(1, 18 * mm), Paragraph("Indice", styles["h1"])]
+    story = [
+        Spacer(1, 28 * mm),
+        Paragraph("COLLAUDO SUITE", ParagraphStyle("Cover", fontName="GuideArial-Bold", fontSize=27, leading=32, alignment=TA_CENTER, textColor=colors.HexColor("#19364a"))),
+        Spacer(1, 5 * mm),
+        Paragraph(f"Guida operativa completa | {escape(version)}", ParagraphStyle("Sub", fontName="GuideArial", fontSize=16, leading=20, alignment=TA_CENTER, textColor=colors.HexColor("#2878a8"))),
+        Spacer(1, 9 * mm),
+        Paragraph("Manuale unico per Analyzer anomalie, preparazione dei controlli, Checklist, MAP/JARVIS, salvataggio e PDF.", ParagraphStyle("Intro", fontName="GuideArial", fontSize=11, leading=16, alignment=TA_CENTER, textColor=colors.HexColor("#334e5c"))),
+        Spacer(1, 18 * mm),
+        Paragraph("Indice", styles["h1"]),
+    ]
     for i, (title, _) in enumerate(sections, 1):
         story.append(Paragraph(f"{i}. &nbsp; {escape(title)}", styles["body"]))
     story.append(Spacer(1, 12 * mm))
-    story.append(Paragraph("Versione della guida: 7 ottobre 2026", ParagraphStyle("Date", fontName="GuideArial", fontSize=9, alignment=TA_CENTER, textColor=colors.HexColor("#667784"))))
+    story.append(Paragraph(f"Versione {escape(version)}", ParagraphStyle("Date", fontName="GuideArial", fontSize=9, alignment=TA_CENTER, textColor=colors.HexColor("#667784"))))
     story.append(PageBreak())
-    for index, (title, html) in enumerate(sections):
+    for index, (_title, html) in enumerate(sections):
         parser = SectionParser(styles, ROOT / "collaudo_suite" / "assets")
         parser.feed(html.replace("&rarr;", "-&gt;"))
         if index:
@@ -228,7 +245,7 @@ def main():
         canvas.line(20 * mm, 15 * mm, 190 * mm, 15 * mm)
         canvas.setFont("GuideArial", 8)
         canvas.setFillColor(colors.HexColor("#667784"))
-        canvas.drawString(20 * mm, 10 * mm, "Collaudo Suite - Guida operativa")
+        canvas.drawString(20 * mm, 10 * mm, f"Collaudo Suite {version} - Guida operativa")
         canvas.drawRightString(190 * mm, 10 * mm, f"Pagina {doc.page}")
         canvas.restoreState()
 

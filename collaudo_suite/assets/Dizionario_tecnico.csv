@@ -1,0 +1,157 @@
+﻿termine;variante;stato;fonte
+connettori;conettori;validato;Trinity 86219 B37 | Verifica linguistica REV03 (non approvazione aziendale) | REV03: GIORNALE_MACCHINA_86259(1).XLSX Punti Aperti B36 | GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B22 | GIORNALE_MACCHINA_85685.XLSX Punti Aperti B28 | GIORNALE_MACCHINA_85584.XLSX Punti Aperti B19
+cabina elettrica;cabina etlettrica;validato;Trinity 86133 B18 | Verifica linguistica REV03 (non approvazione aziendale)
+liquido refrigerante;liquido reffrigerante;validato;Trinity 86359 B42 | Verifica linguistica REV03 (non approvazione aziendale)
+pompa olio;pomapa olio;validato;Trinity 86359 B27 | Verifica linguistica REV03 (non approvazione aziendale)
+chiusura;ciusura;validato;Trinity 86348 B32 | Verifica linguistica REV03 (non approvazione aziendale)
+vassoio;vassioio;validato;Trinity 86251 B22 | Verifica linguistica REV03 (non approvazione aziendale)
+sollevamento;sollevmento;validato;Trinity 86346 B26 | Verifica linguistica REV03 (non approvazione aziendale)
+installate;intallate;validato;Trinity 86251 B35 | Verifica linguistica REV03 (non approvazione aziendale)
+inserite;iserite;validato;Trinity 86346 B16 | Verifica linguistica REV03 (non approvazione aziendale)
+corretta;coretta;validato;Trinity 86251 B32 | Verifica linguistica REV03 (non approvazione aziendale)
+eventuali;evventuali;validato;Trinity 86251 B31 | Verifica linguistica REV03 (non approvazione aziendale)
+by-pass;by pass;validato;Trinity 86251 B21 B25 | Verifica linguistica REV03 (non approvazione aziendale)
+by-pass;bypass;validato;Trinity 86219 B25 B47 | Verifica linguistica REV03 (non approvazione aziendale)
+pc industriale;ipc;validato;Trinity 86133 B18 | REV03: GIORNALE_MACCHINA_85399.XLSX Punti Aperti B14
+pc industriale;microbox pc;validato;Trinity 86348 B27
+applicare nastro vulcanizzante;mettere nastro vulcanizzante;validato;Trinity 86219 B37 e 86346 B23 | REV03: GIORNALE_MACCHINA_86811(1).XLSX Punti Aperti B22 | GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B22 | GIORNALE_MACCHINA_85685.XLSX Punti Aperti B28 | GIORNALE_MACCHINA_85584.XLSX Punti Aperti B19
+marcatura viti;colore su viti;da_validare;Trinity 86348 B40 e 86359 B29
+marcatura viti;dare colore su viti;da_validare;Trinity 86359 B29
+quadro elettrico;q.e.;validato;Trinity 86251 B19 e 86219 B43 | REV03: GIORNALE_MACCHINA_85986(1).XLSX Punti Aperti B13
+misuratore energia;energy metter;validato;Trinity 86219 B32
+waterjet;wj;validato;Trinity 86251 B17 B27 B29
+volantino;handwheel;validato;Equivalenza linguistica proposta
+volantino;mpg;da_validare;Equivalenza tecnica da verificare
+riferimento;riferimentio;validato;GIORNALE_MACCHINA_010.XLSX Punti Aperti B18 | Verifica linguistica REV03 (non approvazione aziendale)
+quota;quata;validato;GIORNALE_MACCHINA_82262.XLSX Punti Aperti B26
+ingrassare;ingrassarre;validato;GIORNALE_MACCHINA_82262.XLSX Punti Aperti B28 | Verifica linguistica REV03 (non approvazione aziendale)
+pressurizzazione;presurizzazione;validato;GIORNALE_MACCHINA_82553.XLSX Punti Aperti B14, B23 | Verifica linguistica REV03 (non approvazione aziendale)
+pressurizzazione;pressurizzazuine;validato;GIORNALE_MACCHINA_85991.XLSX Punti Aperti B21 | Verifica linguistica REV03 (non approvazione aziendale)
+battuta;battuita;validato;GIORNALE_MACCHINA_84584.XLSX Punti Aperti B13 | Verifica linguistica REV03 (non approvazione aziendale)
+quadro elettrico;quadro eletterico;validato;GIORNALE_MACCHINA_85991.XLSX Punti Aperti B19 | Verifica linguistica REV03 (non approvazione aziendale)
+scheda collaudo;schedacollaudo;validato;GIORNALE_MACCHINA_85991.XLSX Punti Aperti B20 | Verifica linguistica REV03 (non approvazione aziendale)
+rockettool;rockettoll;validato;GIORNALE_MACCHINA_86033.XLSX Punti Aperti B24
+rockettool;rocketool;validato;GIORNALE_MACCHINA_86322.XLSX Punti Aperti B28 | Giornale_Macchina_85414.XLSX Punti Aperti B28, B31 | Giornale_Macchina_86319.XLSX Punti Aperti B24
+rockettool;rocket tool;validato;GIORNALE_MACCHINA_82262.XLSX Punti Aperti B18 | GIORNALE_MACCHINA_82553.XLSX Punti Aperti B14, B23
+pulsantiera;pulsatiera;validato;GIORNALE_MACCHINA_86035.XLSX Punti Aperti B15 | Verifica linguistica REV03 (non approvazione aziendale)
+ciclo;coclo;validato;GIORNALE_MACCHINA_86138.XLSX Punti Aperti B13 | Verifica linguistica REV03 (non approvazione aziendale)
+adesivi;adesi;validato;GIORNALE_MACCHINA_86138.XLSX Punti Aperti B14
+connettore;connetrtore;validato;GIORNALE_MACCHINA_86138.XLSX Punti Aperti B15 | Verifica linguistica REV03 (non approvazione aziendale)
+ravvivatura;ravivatura;validato;GIORNALE_MACCHINA_86322.XLSX Punti Aperti B13 | Verifica linguistica REV03 (non approvazione aziendale)
+inferiore;inferioe;validato;GIORNALE_MACCHINA_86322.XLSX Punti Aperti B14 | Verifica linguistica REV03 (non approvazione aziendale)
+tagli inclinati;tali inclinati;validato;GIORNALE_MACCHINA_86322.XLSX Punti Aperti B16
+tolleranza;toleranza;validato;GIORNALE_MACCHINA_86322.XLSX Punti Aperti B16 | Verifica linguistica REV03 (non approvazione aziendale)
+allineamento;allineamnento;validato;Giornale_Macchina_85414.XLSX Punti Aperti B14 | Verifica linguistica REV03 (non approvazione aziendale)
+successivamente;succesivamente;validato;Giornale_Macchina_85414.XLSX Punti Aperti B18 | Verifica linguistica REV03 (non approvazione aziendale)
+perpendicolarità;perpendicolartà;validato;Giornale_Macchina_85414.XLSX Punti Aperti B28 | Verifica linguistica REV03 (non approvazione aziendale)
+prolunga;prollunga;validato;Giornale_Macchina_85414.XLSX Punti Aperti B29 | Verifica linguistica REV03 (non approvazione aziendale)
+correttamente;corretamente;validato;Giornale_Macchina_86139.xlsx Punti Aperti B13, B14 | Verifica linguistica REV03 (non approvazione aziendale)
+scheda;sceda;validato;Giornale_Macchina_86227.xlsx Punti Aperti B18 | Verifica linguistica REV03 (non approvazione aziendale)
+configurata;cofigurata;validato;Giornale_Macchina_86229.xlsx Punti Aperti B17, B19 | Verifica linguistica REV03 (non approvazione aziendale)
+elettrico;elettico;validato;Giornale_Macchina_86229.xlsx Punti Aperti B22 | Verifica linguistica REV03 (non approvazione aziendale)
+struttura;stuttura;validato;GIORNALE MACCHINA 82906.XLSX Punti Aperti B38 | Verifica linguistica REV03 (non approvazione aziendale)
+quitool;quicktool;validato;Giornale_Macchina_85414.XLSX Punti Aperti B36
+quitool;qui tool;validato;Giornale_Macchina_86229.xlsx Punti Aperti B28
+quicut;qui cut;validato;Giornale_Macchina_86229.xlsx Punti Aperti B28
+fknc;fk/nc;validato;Giornale_Macchina_86139.xlsx Punti Aperti B21
+relsoft;rel-soft;validato;Giornale_Macchina_86230.xlsx Punti Aperti B17
+pulsantiera mobile;pulsantiera remota;validato;Giornale_Macchina_86229.xlsx Punti Aperti B23, B24, B27
+interruttore generale;interruttore principale;validato;GIORNALE_MACCHINA_84584.XLSX Punti Aperti B15 | REV03: GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B22
+interruttore generale;interruttore linea principale;validato;GIORNALE_MACCHINA_86322.XLSX Punti Aperti B18
+etichette di sicurezza;adesivi di sicurezza;validato;GIORNALE_MACCHINA_86138.XLSX Punti Aperti B19
+adesivi di sollevamento;adesivi sollevamento;validato;GIORNALE_MACCHINA_82262.XLSX Punti Aperti B33
+adesivi di sollevamento;adesivi indicanti i punti di sollevamento;validato;GIORNALE MACCHINA 82906.XLSX Punti Aperti B27
+adesivo presenza tensione;adesivi presenza tensione;validato;GIORNALE_MACCHINA_84584.XLSX Punti Aperti B14
+adesivo presenza tensione;etichette rosse di presenza tensione;validato;GIORNALE_MACCHINA_82262.XLSX Punti Aperti B34
+scheda collaudo elettrica;scheda elettrica;validato;GIORNALE_MACCHINA_86138.XLSX Punti Aperti B20, B21 | Giornale_Macchina_86318.XLSX Punti Aperti B13
+scheda di collaudo;scheda collaudo;validato;GIORNALE_MACCHINA_013.XLSX Punti Aperti B15 | GIORNALE_MACCHINA_82262.XLSX Punti Aperti B32, B35 | GIORNALE_MACCHINA_82553.XLSX Punti Aperti B26, B28 | GIORNALE_MACCHINA_84584.XLSX Punti Aperti B25 | GIORNALE_MACCHINA_85989.XLSX Punti Aperti B27, B28 | Giornale_Macchina_86318.XLSX Punti Aperti B23, B24 | Giornale_Macchina_86319.XLSX Punti Aperti B23, B24, B25 | REV03: GIORNALE_MACCHINA_86811(1).XLSX Punti Aperti B21 | GIORNALE_MACCHINA_86787(1).XLSX Punti Aperti B25, B26 | GIORNALE_MACCHINA_86786(1).XLSX Punti Aperti B27 | GIORNALE_MACCHINA_86259(1).XLSX Punti Aperti B29 | GIORNALE_MACCHINA_86249(1).XLSX Punti Aperti B40, B41 | GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B16 | GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B45 | GIORNALE_MACCHINA_85941(1).XLSX Punti Aperti B29 | GIORNALE_MACCHINA_85685.XLSX Punti Aperti B16 | GIORNALE_MACCHINA_85582.XLSX Punti Aperti B33
+completare schede collaudo;compilare tutte le schede collaudo;validato;Giornale_Macchina_85414.XLSX Punti Aperti B40
+completare schede collaudo;completare schede di collaudo;validato;GIORNALE MACCHINA 82906.XLSX Punti Aperti B45
+applicare nastro vulcanizzante;mettere vulcanizzanti;validato;GIORNALE_MACCHINA_86257.XLSX Punti Aperti B15
+canotto;cannotto;validato;GIORNALE_MACCHINA_84584.XLSX Punti Aperti B18 | GIORNALE_MACCHINA_86033.XLSX Punti Aperti B13
+spinare cerniere banco basculante;fare spine su cerniere banco basculante;validato;Giornale_Macchina_86319.XLSX Punti Aperti B18
+spinare cerniere banco;fare spine su cerniere banco;validato;GIORNALE_MACCHINA_86138.XLSX Punti Aperti B16 | Giornale_Macchina_86319.XLSX Punti Aperti B18
+ripristinare pressurizzazione rockettool;ripristinare pressione manometro rockettool;validato;GIORNALE_MACCHINA_85989.XLSX Punti Aperti B14 | GIORNALE_MACCHINA_86322.XLSX Punti Aperti B17
+adesivi grease;"adesivi ""grease""";validato;GIORNALE_MACCHINA_86033.XLSX Punti Aperti B20 | Giornale_Macchina_86319.XLSX Punti Aperti B21
+adesivo grease;"adesivo ""grease""";validato;GIORNALE_MACCHINA_86257.XLSX Punti Aperti B21
+adesivo lampo giallo;"adesivo ""lampo giallo""";validato;GIORNALE_MACCHINA_86322.XLSX Punti Aperti B18
+fori inutilizzati;forature inutilizzate;validato;Giornale_Macchina_85414.XLSX Punti Aperti B15
+fissare grano pistone sollevamento banco;bloccare grano pistone sollevamento banco;validato;GIORNALE_MACCHINA_86257.XLSX Punti Aperti B18
+trasformatori;trasormatori;validato;GIORNALE_MACCHINA_86811(1).XLSX Punti Aperti B17 | Verifica linguistica REV03 (non approvazione aziendale)
+distributori;distriburori;validato;GIORNALE_MACCHINA_86787(1).XLSX Punti Aperti B24 | Verifica linguistica REV03 (non approvazione aziendale)
+mandrino;maandrino;validato;GIORNALE_MACCHINA_86786(1).XLSX Punti Aperti B18 | Verifica linguistica REV03 (non approvazione aziendale)
+in pulsantiera;bin pulsantiera;validato;GIORNALE_MACCHINA_86786(1).XLSX Punti Aperti B28 | Verifica linguistica REV03 (non approvazione aziendale)
+marposs;marpos;validato;GIORNALE_MACCHINA_86708(1).xlsm Punti Aperti B13 | GIORNALE_MACCHINA_85986(1).XLSX Punti Aperti B21 | Verifica linguistica REV03 (non approvazione aziendale)
+soffietto;sofietto;validato;GIORNALE_MACCHINA_86708(1).xlsm Punti Aperti B18 | GIORNALE_MACCHINA_85986(1).XLSX Punti Aperti B21 | Verifica linguistica REV03 (non approvazione aziendale)
+motore;motre;validato;GIORNALE_MACCHINA_86357(1).XLSX Punti Aperti B24 | Verifica linguistica REV03 (non approvazione aziendale)
+siliconare;silioconare;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B13 | Verifica linguistica REV03 (non approvazione aziendale)
+sistemare;sistermare;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B30 | Verifica linguistica REV03 (non approvazione aziendale)
+eseguendo;esguendo;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B31 | Verifica linguistica REV03 (non approvazione aziendale)
+etichetta di;etichettadi;validato;GIORNALE_MACCHINA_86259(1).XLSX Punti Aperti B20 | Verifica linguistica REV03 (non approvazione aziendale)
+soffietto;soffieto;validato;GIORNALE_MACCHINA_86249(1).XLSX Punti Aperti B28 | Verifica linguistica REV03 (non approvazione aziendale)
+elettrica;elettrca;validato;GIORNALE_MACCHINA_86249(1).XLSX Punti Aperti B42 | Verifica linguistica REV03 (non approvazione aziendale)
+magazzini;maggazzini;validato;GIORNALE_MACCHINA_86249(1).XLSX Punti Aperti B43 | Verifica linguistica REV03 (non approvazione aziendale)
+impossibilità;inpossibilita';validato;Giornale_Macchina_86244(1).XLSX Punti Aperti B24 | Verifica linguistica REV03 (non approvazione aziendale)
+allo scambiatore;aalo scambiatore;validato;Giornale_Macchina_86244(1).XLSX Punti Aperti B28 | Verifica linguistica REV03 (non approvazione aziendale)
+abbassare;abassare;validato;GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B15 | Verifica linguistica REV03 (non approvazione aziendale)
+ogni parte;agni parte;validato;GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B16 | Verifica linguistica REV03 (non approvazione aziendale)
+interruttore;interuttore;validato;GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B26 | Verifica linguistica REV03 (non approvazione aziendale)
+video;viedo;validato;GIORNALE_MACCHINA_85986(1).XLSX Punti Aperti B18 | Verifica linguistica REV03 (non approvazione aziendale)
+reintegro;reintrego;validato;GIORNALE_MACCHINA_85986(1).XLSX Punti Aperti B27 | Verifica linguistica REV03 (non approvazione aziendale)
+prevedere;prevederere;validato;GIORNALE_MACCHINA_85986(1).XLSX Punti Aperti B29 | Verifica linguistica REV03 (non approvazione aziendale)
+fornire;fornitre;validato;GIORNALE_MACCHINA_85986(1).XLSX Punti Aperti B30 | Verifica linguistica REV03 (non approvazione aziendale)
+sostituire;sostiture;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B13 | Verifica linguistica REV03 (non approvazione aziendale)
+interruttore;ointerruttore;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B23 | Verifica linguistica REV03 (non approvazione aziendale)
+sfiora;sfiorra;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B38 | Verifica linguistica REV03 (non approvazione aziendale)
+applicare;apllicare;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B43 | Verifica linguistica REV03 (non approvazione aziendale)
+posteriori;posteriri;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B44 | Verifica linguistica REV03 (non approvazione aziendale)
+completare;completrare;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B45 | Verifica linguistica REV03 (non approvazione aziendale)
+ciclo;cilco;validato;GIORNALE_MACCHINA_85941(1).XLSX Punti Aperti B18 | Verifica linguistica REV03 (non approvazione aziendale)
+controllo;cotrollo;validato;GIORNALE_MACCHINA_85941(1).XLSX Punti Aperti B30 | Verifica linguistica REV03 (non approvazione aziendale)
+tubi aria;tubi ari;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B19 | Verifica linguistica REV03 (non approvazione aziendale)
+macchina;macchona;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B23 | Verifica linguistica REV03 (non approvazione aziendale)
+sensori;sensoti;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B27 | Verifica linguistica REV03 (non approvazione aziendale)
+consensi;consendi;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B30 | Verifica linguistica REV03 (non approvazione aziendale)
+acqua esterna;acqua eserna;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B30 | Verifica linguistica REV03 (non approvazione aziendale)
+prossime;prosssime;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B35 | Verifica linguistica REV03 (non approvazione aziendale)
+di ravvivatura;diravvivatura;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B41 | Verifica linguistica REV03 (non approvazione aziendale)
+pausa lubrificazione;pusa lubrificazione;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B44 | Verifica linguistica REV03 (non approvazione aziendale)
+siemens;siemen;validato;GIORNALE_MACCHINA_85584.XLSX Punti Aperti B19 | Verifica linguistica REV03 (non approvazione aziendale)
+attenzione;atenzione;validato;GIORNALE_MACCHINA_85583.XLSX Punti Aperti B21 | GIORNALE_MACCHINA_85582.XLSX Punti Aperti B29 | Verifica linguistica REV03 (non approvazione aziendale)
+regolare;reggolare;validato;GIORNALE_MACCHINA_85399.XLSX Punti Aperti B17 | Verifica linguistica REV03 (non approvazione aziendale)
+softkey;sofkey;validato;GIORNALE_MACCHINA_85399.XLSX Punti Aperti B24 | Verifica linguistica REV03 (non approvazione aziendale)
+ritoccare;rittoccare;validato;GIORNALE_MACCHINA_85584.XLSX Punti Aperti B23, B24, B25 | GIORNALE_MACCHINA_85582.XLSX Punti Aperti B21, B22, B23 | GIORNALE_MACCHINA_85399.XLSX Punti Aperti B30 | Verifica linguistica REV03 (non approvazione aziendale)
+copricapicorda;copri capicorda;validato;GIORNALE_MACCHINA_85584.XLSX Punti Aperti B26 | GIORNALE_MACCHINA_85582.XLSX Punti Aperti B24 | Verifica linguistica REV03 (non approvazione aziendale)
+copricapicorda;copri capocorda;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B23 | Verifica linguistica REV03 (non approvazione aziendale)
+nastro vulcanizzante;nastro autoagglomerante;validato;GIORNALE_MACCHINA_86357(1).XLSX Punti Aperti B14 | Proposta tecnica REV03
+nastro vulcanizzante;nastro agglomerante;validato;GIORNALE_MACCHINA_86786(1).XLSX Punti Aperti B25 | Proposta tecnica REV03
+magazzino utensili;mag ut;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B26 | Proposta tecnica REV03
+magazzino utensili;magazzino utensile;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B24 | GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B33, B38 | Proposta tecnica REV03
+programma di deposito ventose;prg di deposito ventose;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B31 | Proposta tecnica REV03
+spinare magazzino ventose;fare spine su magazzino ventose;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B29 | Proposta tecnica REV03
+spinare trasporti;fare spine su trasporti;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B20 | Proposta tecnica REV03
+numerare magazzini utensili;applicare numeri su magazzini utensili;validato;GIORNALE_MACCHINA_86008(1).XLSX Punti Aperti B24 | Proposta tecnica REV03
+numerare magazzini utensili;numerare magazzino utensili;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B14 | Proposta tecnica REV03
+siglare tubi;tubi da numerare;validato;GIORNALE_MACCHINA_86708(1).xlsm Punti Aperti B21 | Proposta tecnica REV03
+siglare tubi;nomenclatura tubi;validato;GIORNALE_MACCHINA_86708(1).xlsm Punti Aperti B24 | Proposta tecnica REV03
+siglare tubi acqua;numeri segnaletica su tubi h2o;validato;GIORNALE_MACCHINA_85399.XLSX Punti Aperti B18 | Proposta tecnica REV03
+siglare tubi acqua;adesivo numerico su tubi acqua;validato;GIORNALE_MACCHINA_86047(1).XLSX Punti Aperti B31 | Proposta tecnica REV03
+adesivi di sicurezza;adesivi sicurezza;validato;GIORNALE_MACCHINA_86047(1).XLSX Punti Aperti B35 | Proposta tecnica REV03
+adesivo presenza tensione;adesivi rossi presenza tensione;validato;GIORNALE_MACCHINA_85399.XLSX Punti Aperti B21 | Proposta tecnica REV03
+adesivo presenza tensione;adesivi rossi segnaletica presenza tensione;validato;GIORNALE_MACCHINA_86047(1).XLSX Punti Aperti B18 | Proposta tecnica REV03
+adesivo lampo giallo;adesivo lampo;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B22 | Proposta tecnica REV03
+frigorifero raffreddamento mandrino;frigo raffreddamento mandrino;validato;GIORNALE_MACCHINA_86249(1).XLSX Punti Aperti B44 | GIORNALE_MACCHINA_86047(1).XLSX Punti Aperti B17 | Proposta tecnica REV03
+refrigeratore;chiller;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B13 | Proposta tecnica REV03
+sorveglianza profilo;sorveglianza del profilo;validato;GIORNALE_MACCHINA_85949(1).XLSX Punti Aperti B15 | Proposta tecnica REV03
+gioco di inversione;gioco inversione;validato;GIORNALE_MACCHINA_86357(1).XLSX Punti Aperti B15 | GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B17 | Proposta tecnica REV03
+marcatura viti;colore su grani e viti;validato;GIORNALE_MACCHINA_86786(1).XLSX Punti Aperti B24 | Proposta tecnica REV03
+applicare olio protettivo;applicare protettivo;validato;GIORNALE_MACCHINA_86357(1).XLSX Punti Aperti B16 | Proposta tecnica REV03
+applicare protettivo;dare protettivo;validato;Giornale_Macchina_86244(1).XLSX Punti Aperti B23 | GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B16 | GIORNALE_MACCHINA_85584.XLSX Punti Aperti B17 | Proposta tecnica REV03
+applicare grasso protettivo;mettere grasso protettivo;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B33 | Proposta tecnica REV03
+schede di collaudo;schede collaudo;validato;GIORNALE_MACCHINA_86008(1).XLSX Punti Aperti B18 | GIORNALE_MACCHINA_85685.XLSX Punti Aperti B45 | Proposta tecnica REV03
+prelievo e deposito;prelievo/deposito;validato;GIORNALE_MACCHINA_85584.XLSX Punti Aperti B15 | Proposta tecnica REV03
+rulliera di ingresso;rulliera entrata;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B33 | Proposta tecnica REV03
+rulliera di uscita;rulliera in uscita;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B21 | Proposta tecnica REV03
+laser misura utensile;laser lettura utensile;validato;GIORNALE_MACCHINA_85685.XLSX Punti Aperti B23 | Proposta tecnica REV03
+tastatore pezzo;tastatore materiale;validato;GIORNALE_MACCHINA_86020(1).XLSX Punti Aperti B13 | Proposta tecnica REV03
+sigillare soffietto;siliconare soffietto;validato;GIORNALE_MACCHINA_86349(1).XLSX Punti Aperti B22 | GIORNALE_MACCHINA_86249(1).XLSX Punti Aperti B39 | Giornale_Macchina_86244(1).XLSX Punti Aperti B15 | GIORNALE_MACCHINA_86008(1).XLSX Punti Aperti B14 | GIORNALE_MACCHINA_85584.XLSX Punti Aperti B21 | GIORNALE_MACCHINA_85583.XLSX Punti Aperti B15 | GIORNALE_MACCHINA_85582.XLSX Punti Aperti B19 | Proposta tecnica REV03

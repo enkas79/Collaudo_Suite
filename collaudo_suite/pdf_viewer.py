@@ -3,10 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 from PySide6.QtPdf import QPdfDocument
 from PySide6.QtPdfWidgets import QPdfView
-
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+)
 
 GUIDE_FILENAME = "Guida_operativa_Collaudo_Suite.pdf"
 
@@ -91,5 +97,17 @@ class GuidePdfDialog(QDialog):
 
 
 def show_guide_pdf(parent=None) -> None:
+    path = guide_pdf_path()
+    if not path.is_file():
+        QMessageBox.warning(
+            parent,
+            "Guida non disponibile",
+            f"Non trovo il PDF della guida:\n{path}\n\n"
+            "Rigenera o reinstalla Collaudo Suite includendo l'asset PDF della guida.",
+        )
+        return
     dialog = GuidePdfDialog(parent)
-    dialog.exec()
+    try:
+        dialog.exec()
+    finally:
+        dialog.deleteLater()

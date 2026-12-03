@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterator
 from difflib import SequenceMatcher
 from itertools import combinations
-from typing import Iterator
 
 try:
     from rapidfuzz import fuzz as rapid_fuzz  # type: ignore
@@ -17,10 +17,14 @@ class UnionFind:
         self.rank = [0] * size
 
     def find(self, item: int) -> int:
-        parent = self.parent[item]
-        if parent != item:
-            self.parent[item] = self.find(parent)
-        return self.parent[item]
+        root = item
+        while self.parent[root] != root:
+            root = self.parent[root]
+        while self.parent[item] != root:
+            next_item = self.parent[item]
+            self.parent[item] = root
+            item = next_item
+        return root
 
     def union(self, a: int, b: int) -> None:
         root_a = self.find(a)
@@ -61,7 +65,7 @@ def partial_score(s1: str, s2: str) -> float:
         a, b = b, a
     best = 0.0
     window = max(len(a), 1)
-    for start in range(0, max(len(b) - window + 1, 1)):
+    for start in range(max(len(b) - window + 1, 1)):
         best = max(best, 100.0 * SequenceMatcher(None, a, b[start : start + window]).ratio())
     return best
 
@@ -109,10 +113,7 @@ def compatible_for_comparison(tokens1: set[str], tokens2: set[str], text1: str, 
 
     # For very short descriptions, absence of common tokens is not always enough
     # to reject the pair, because spelling errors may alter the only useful word.
-    if min(len(tokens1), len(tokens2)) <= 2 and abs(len1 - len2) <= 12:
-        return True
-
-    return False
+    return bool(min(len(tokens1), len(tokens2)) <= 2 and abs(len1 - len2) <= 12)
 
 
 def _record_keys(record) -> set[str]:

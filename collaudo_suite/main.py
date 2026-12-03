@@ -4,7 +4,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,15 +15,21 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressDialog,
     QPushButton,
+    QStyle,
     QTabWidget,
     QToolBar,
     QVBoxLayout,
-    QStyle,
     QWidget,
 )
 
 from .analyzer.app import AnalyzerWindow
-from .app_info import APP_AUTHOR, APP_TITLE, RELEASES_PAGE_URL, app_icon_path, get_app_version
+from .app_info import (
+    APP_AUTHOR,
+    APP_TITLE,
+    RELEASES_PAGE_URL,
+    app_icon_path,
+    get_app_version,
+)
 from .checklist.app import ChecklistWindow
 from .pdf_viewer import show_guide_pdf
 from .styles import HOME_QSS, SUITE_QSS
@@ -135,7 +141,10 @@ class SuiteMainWindow(QMainWindow):
         self._download_progress: QProgressDialog | None = None
         self._download_version = ""
         self._download_cancelled = False
-        QTimer.singleShot(STARTUP_UPDATE_CHECK_DELAY_MS, lambda: self._check_for_updates(silent=True))
+        self._startup_update_timer = QTimer(self)
+        self._startup_update_timer.setSingleShot(True)
+        self._startup_update_timer.timeout.connect(lambda: self._check_for_updates(silent=True))
+        self._startup_update_timer.start(STARTUP_UPDATE_CHECK_DELAY_MS)
 
     def _toolbar_icon(self, theme_name: str, fallback: QStyle.StandardPixmap) -> QIcon:
         icon = QIcon.fromTheme(theme_name)
@@ -217,7 +226,7 @@ class SuiteMainWindow(QMainWindow):
             text="Esci",
             theme_icon="application-exit",
             fallback_icon=QStyle.StandardPixmap.SP_DialogCloseButton,
-            callback=QApplication.instance().quit,
+            callback=self.close,
             shortcut="Ctrl+Q",
         )
         self.command_toolbar = toolbar
@@ -232,6 +241,13 @@ class SuiteMainWindow(QMainWindow):
         fixed_info_action = QAction("Info file MAP", self)
         fixed_info_action.triggered.connect(self.checklist.show_internal_info)
         tools_menu.addAction(fixed_info_action)
+        tools_menu.addSeparator()
+        source_action = QAction("Origine dati e foglio Excel...", self)
+        source_action.triggered.connect(self.analyzer.show_source_settings)
+        tools_menu.addAction(source_action)
+        classification_action = QAction("Regole classificazione e priorita...", self)
+        classification_action.triggered.connect(self.analyzer.show_classification_settings)
+        tools_menu.addAction(classification_action)
 
         help_menu = menu_bar.addMenu("&Aiuto")
         guide_action = QAction("Guida", self)
@@ -272,7 +288,7 @@ class SuiteMainWindow(QMainWindow):
 
         self._update_silent = silent
         self._update_check_running = True
-        worker = UpdateCheckWorker(APP_VERSION, self)
+        worker = UpdateCheckWorker(APP_VERSION)
         worker.update_available.connect(self._on_update_available)
         worker.no_update.connect(self._on_no_update)
         worker.check_failed.connect(self._on_update_check_failed)
@@ -307,12 +323,14 @@ class SuiteMainWindow(QMainWindow):
         box.addButton("Più tardi", QMessageBox.ButtonRole.RejectRole)
         box.exec()
         clicked = box.clickedButton()
+        box.deleteLater()
         if install_button is not None and clicked is install_button:
             self._start_update_download(info)
         elif clicked is open_button:
             target = info.release_url or info.download_url
-            if target:
-                QDesktopServices.openUrl(QUrl(target))
+            url = QUrl(target)
+            if target and url.scheme().lower() == "https":
+                QDesktopServices.openUrl(url)
 
     def _start_update_download(self, info: UpdateInfo) -> None:
         if self._download_worker is not None:
@@ -321,7 +339,6 @@ class SuiteMainWindow(QMainWindow):
         worker = UpdateDownloadWorker(
             info.download_url,
             destination,
-            self,
             sha256_url=info.sha256_url,
         )
         progress = QProgressDialog(f"Download della versione {info.version} in corso...", "Annulla", 0, 0, self)
@@ -343,7 +360,6 @@ class SuiteMainWindow(QMainWindow):
         worker.start()
 
     def _cancel_update_download(self) -> None:
-        # Nota: QProgressDialog emette canceled anche quando viene chiuso da codice.
         if self._download_worker is not None and self._download_worker.isRunning():
             self._download_cancelled = True
             self._download_worker.requestInterruption()
@@ -365,6 +381,7 @@ class SuiteMainWindow(QMainWindow):
 
     def _close_download_progress(self) -> None:
         if self._download_progress is not None:
+            self._download_progress.blockSignals(True)
             self._download_progress.close()
             self._download_progress.deleteLater()
             self._download_progress = None
@@ -449,15 +466,17 @@ class SuiteMainWindow(QMainWindow):
     def _apply_style(self) -> None:
         self.setStyleSheet(SUITE_QSS)
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
+        self._startup_update_timer.stop()
         # ChecklistWindow is embedded as a tab, so its own closeEvent is not
         # guaranteed to run when the suite closes. Trigger autosave explicitly.
         self.checklist.autosave_on_exit()
         self.checklist._save_settings()
         self.checklist.wait_for_background_tasks()
         self.analyzer._save_settings()
-        self.analyzer.wait_for_background_tasks(1500)
+        self.analyzer.wait_for_background_tasks(3000)
         if self._update_worker is not None and self._update_worker.isRunning():
+            self._update_worker.requestInterruption()
             self._update_worker.wait(4000)
         if self._download_worker is not None and self._download_worker.isRunning():
             self._download_worker.requestInterruption()
@@ -469,7 +488,7 @@ def exception_hook(exctype, value, tb) -> None:
     details = "".join(traceback.format_exception(exctype, value, tb))
     print(details, file=sys.stderr)
     app = QApplication.instance()
-    if app:
+    if app is not None and QThread.currentThread() == app.thread():
         QMessageBox.critical(None, "Errore non gestito", f"{value}\n\nDettagli tecnici:\n{details}")
 
 

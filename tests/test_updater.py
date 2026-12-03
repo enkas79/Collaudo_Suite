@@ -7,13 +7,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
     from PySide6.QtCore import QCoreApplication, QEventLoop, QTimer
+    from PySide6.QtWidgets import QApplication
 except ImportError:  # PySide6 non installato nell'ambiente di test
     QCoreApplication = None
+    QApplication = None
 
 if QCoreApplication is not None:
     from collaudo_suite.updater import (
         UpdateDownloadWorker,
         UpdateInfo,
+        _pick_asset_url,
         can_self_install,
         installer_download_path,
         is_newer_version,
@@ -38,30 +41,50 @@ class UpdaterLogicTests(unittest.TestCase):
         self.assertFalse(can_self_install(_info("https://x/CollaudoSuite-1.2.0.zip"), platform="win32"))
         self.assertFalse(can_self_install(_info(""), platform="win32"))
 
-    def test_download_path_stays_in_target_directory(self):
+    def test_download_path_stays_in_target_directory_and_blocks_traversal(self):
         base = Path(tempfile.gettempdir()) / "cs-test"
         path = installer_download_path(_info("https://x/dl/CollaudoSuite-Setup-1.2.0.exe"), base)
         self.assertEqual(path, base / "CollaudoSuite-Setup-1.2.0.exe")
         fallback = installer_download_path(_info("https://x/"), base)
         self.assertEqual(fallback.parent, base)
+        traversal = installer_download_path(_info("https://x/%2e%2e%2f%2e%2e%2fevil.exe"), base)
+        self.assertEqual(traversal.parent, base)
+        dot_only = installer_download_path(_info("https://x/.."), base)
+        self.assertEqual(dot_only, base / "CollaudoSuite-Setup-1.2.0.exe")
+
+    def test_pick_asset_url_rejects_insecure_http(self):
+        assets = [
+            {"name": "CollaudoSuite-Setup-1.2.0.exe", "browser_download_url": "http://insecure.invalid/setup.exe"},
+            {"name": "CollaudoSuite-Setup-1.2.0.exe", "browser_download_url": "https://secure.invalid/setup.exe"},
+        ]
+        self.assertEqual(_pick_asset_url(assets), "https://secure.invalid/setup.exe")
 
 
 @unittest.skipIf(QCoreApplication is None, "PySide6 non disponibile")
 class UpdateDownloadWorkerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QCoreApplication.instance() or QCoreApplication([])
+        app_cls = QApplication or QCoreApplication
+        cls.app = QCoreApplication.instance() or app_cls([])
 
     def _run(self, worker: "UpdateDownloadWorker") -> dict:
         result: dict = {}
         loop = QEventLoop()
+        timer = QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(loop.quit)
         worker.download_finished.connect(lambda path: result.update(path=path))
         worker.download_failed.connect(lambda message: result.update(error=message))
         worker.finished.connect(loop.quit)
-        QTimer.singleShot(10000, loop.quit)
+        timer.start(10000)
         worker.start()
-        loop.exec()
+        try:
+            loop.exec()
+        finally:
+            timer.stop()
         worker.wait(2000)
+        worker.deleteLater()
+        self.app.processEvents()
         return result
 
     def test_downloads_file_with_progress(self):

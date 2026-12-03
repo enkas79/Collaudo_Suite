@@ -39,7 +39,7 @@ def get_app_version() -> str:
                 text = candidate.read_text(encoding="utf-8").strip()
                 if text:
                     return text
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             continue
     try:
         # Pacchetto installato senza version.txt accanto (es. wheel): versione dai metadati.

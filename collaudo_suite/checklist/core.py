@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import calendar
-from functools import lru_cache
 import random
 import re
+import sys
+import urllib.parse
 import zipfile
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import lru_cache
 from pathlib import Path
-import sys
-from typing import Mapping, Sequence
 from xml.sax.saxutils import escape as xml_escape
-import xml.etree.ElementTree as ET
+
+try:
+    import defusedxml.ElementTree as ET  # type: ignore[import-untyped]
+except ImportError:  # pragma: no cover
+    import xml.etree.ElementTree as ET
 
 CHECKBOX_CHARS = ("☐", "□", "☑", "☒", "✓", "✔")
 BULLET_PREFIXES = ("·", "•", "-", "–", "—", "*", "")
@@ -160,26 +165,29 @@ def _xlsx_sheet_path(zf: zipfile.ZipFile, preferred_name: str = "Data") -> str:
     raise ValueError("Nessun foglio leggibile trovato nel file XLSX MAP.")
 
 
-def _xlsx_cell_text(cell: ET.Element, shared_strings: Sequence[str]) -> str:
+def _xlsx_cell_raw_text(cell: ET.Element, shared_strings: Sequence[str]) -> str:
     cell_type = cell.attrib.get("t", "")
     if cell_type == "inlineStr":
         texts = [node.text or "" for node in cell.findall(".//main:t", XLSX_NS)]
-        return clean_text("".join(texts))
-
-    value_node = cell.find("main:v", XLSX_NS)
-    if value_node is None or value_node.text is None:
-        return ""
-    raw = value_node.text
-    if cell_type == "s":
-        try:
-            return clean_text(shared_strings[int(raw)])
-        except (ValueError, IndexError):
+        raw_val = "".join(texts)
+    else:
+        value_node = cell.find("main:v", XLSX_NS)
+        if value_node is None or value_node.text is None:
             return ""
-    return clean_text(raw)
+        raw = value_node.text
+        if cell_type == "s":
+            try:
+                raw_val = shared_strings[int(raw)]
+            except (ValueError, IndexError):
+                return ""
+        else:
+            raw_val = raw
+    cleaned = str(raw_val).replace("\xa0", " ").replace("\u200b", " ").replace("\r", "\n")
+    return WHITESPACE_RE.sub(" ", cleaned).strip()
 
 
 def _read_xlsx_rows(path: str | Path, *, sheet_name: str = "Data") -> list[list[str]]:
-    """Read XLSX values with stdlib only. Enough for simple tabular MAP files."""
+    """Read XLSX values preserving real 1-based Excel row positions."""
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(path)
@@ -192,28 +200,63 @@ def _read_xlsx_rows(path: str | Path, *, sheet_name: str = "Data") -> list[list[
         root = ET.fromstring(zf.read(sheet_path))
         rows: list[list[str]] = []
         for row in root.findall("main:sheetData/main:row", XLSX_NS):
+            row_ref = row.attrib.get("r", "")
+            target_row_idx = (int(row_ref) - 1) if row_ref.isdigit() and int(row_ref) >= 1 else len(rows)
+            while len(rows) < target_row_idx:
+                rows.append([])
             values: list[str] = []
             for cell in row.findall("main:c", XLSX_NS):
                 ref = cell.attrib.get("r", "")
                 col_idx = _xlsx_col_to_index(ref) if ref else len(values)
                 while len(values) <= col_idx:
                     values.append("")
-                values[col_idx] = _xlsx_cell_text(cell, shared_strings)
+                values[col_idx] = _xlsx_cell_raw_text(cell, shared_strings)
             while values and values[-1] == "":
                 values.pop()
-            rows.append(values)
+            if target_row_idx < len(rows):
+                rows[target_row_idx] = values
+            else:
+                rows.append(values)
         return rows
 
 
-def _find_header_index_any(headers: Sequence[str], candidates: Sequence[str]) -> int | None:
-    """Find a column index using robust English/Italian header aliases."""
-    normalized_candidates = [_norm_key(candidate) for candidate in candidates if _norm_key(candidate)]
-    for idx, header in enumerate(headers):
-        key = _norm_key(header)
-        if not key:
+def _word_key(text: str) -> str:
+    return "_".join(re.findall(r"\w+", str(text or "").casefold()))
+
+
+def _find_header_index_any(
+    headers: Sequence[str],
+    candidates: Sequence[str],
+    *,
+    exclude_words: Sequence[str] = (),
+) -> int | None:
+    """Find a column index using exact priority first, then whole-word phrase matching."""
+    norm_headers = [_norm_key(h) for h in headers]
+    word_headers = [_word_key(h) for h in headers]
+    excluded = {w.casefold() for w in exclude_words}
+
+    # Pass 1: corrispondenza esatta normalizzata per priorità dei candidati
+    for candidate in candidates:
+        cand_norm = _norm_key(candidate)
+        if not cand_norm:
             continue
-        for candidate in normalized_candidates:
-            if key == candidate or candidate in key or key in candidate:
+        for idx, key in enumerate(norm_headers):
+            if key and key == cand_norm:
+                return idx
+
+    # Pass 2: corrispondenza su parole intere (evita Sottotitolo->Titolo, Testato->Stato)
+    for candidate in candidates:
+        cand_words = _word_key(candidate)
+        if not cand_words:
+            continue
+        pattern = re.compile(rf"(?:^|_){re.escape(cand_words)}(?:_|$)")
+        for idx, wkey in enumerate(word_headers):
+            if not wkey:
+                continue
+            tokens = set(wkey.split("_"))
+            if excluded and (tokens & excluded):
+                continue
+            if pattern.search(wkey):
                 return idx
     return None
 
@@ -380,7 +423,11 @@ def _find_map_header_row(rows: Sequence[Sequence[str]]) -> tuple[int, int, int, 
                 "Commessa Codice commerciale",
             ),
         )
-        ticket_idx = _find_header_index_any(headers, ("Ticket Number", "Numero Ticket", "N Ticket", "Ticket"))
+        ticket_idx = _find_header_index_any(
+            headers,
+            ("Ticket Number", "Numero Ticket", "N Ticket", "Ticket"),
+            exclude_words=("status", "stato", "date", "data"),
+        )
         if title_idx is not None and code_idx is not None:
             return row_idx, title_idx, code_idx, ticket_idx
     raise ValueError(
@@ -423,6 +470,15 @@ def _map_filter_matches(commercial_code: str, title: str, ticket_number: str, fi
     return normalized_filter in normalized_code
 
 
+def _sanitize_ticket_url(url: str) -> str:
+    candidate = str(url or "").strip()
+    if not candidate:
+        return ""
+    parsed = urllib.parse.urlparse(candidate)
+    if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+        return candidate
+    return ""
+
 
 def build_ticket_url(ticket_number: str) -> str:
     """Build the direct ticket URL from a ticket number.
@@ -440,6 +496,7 @@ def build_ticket_url(ticket_number: str) -> str:
         return ""
     return f"{TICKET_BASE_URL}{value}"
 
+
 def ticket_desc_sort_key(ticket_number: str) -> tuple[int, int, str]:
     """Return a stable key for displaying ticket identifiers in descending order.
 
@@ -453,6 +510,7 @@ def ticket_desc_sort_key(ticket_number: str) -> tuple[int, int, str]:
     if matches:
         return (2, int(matches[-1]), value.casefold())
     return (1, -1, value.casefold())
+
 
 @lru_cache(maxsize=8)
 def _cached_map_row_metadata(
@@ -468,8 +526,11 @@ def _cached_map_row_metadata(
     from openpyxl import load_workbook
 
     workbook = load_workbook(path_text, read_only=False, data_only=False)
+    eval_workbook = None
     try:
-        sheet = workbook["Data"] if "Data" in workbook.sheetnames else workbook.active
+        matched_sheet = next((s for s in workbook.sheetnames if s.casefold() == "data"), None)
+        sheet = workbook[matched_sheet] if matched_sheet is not None else workbook.active
+        eval_sheet = None
         workbook_epoch = getattr(workbook, "epoch", None)
         links: dict[int, str] = {}
         dates: dict[int, date] = {}
@@ -481,22 +542,30 @@ def _cached_map_row_metadata(
                 if ticket_cell.hyperlink and ticket_cell.hyperlink.target:
                     target = str(ticket_cell.hyperlink.target).strip()
                 elif isinstance(ticket_cell.value, str):
-                    match = re.match(r'^=HYPERLINK\(\s*["\']([^"\']+)["\']', ticket_cell.value, re.I)
+                    match = re.match(r'^=HYPERLINK\(\s*["\']([^"\']+)["\']', ticket_cell.value, re.IGNORECASE)
                     if match:
                         target = match.group(1).strip()
-                if target:
-                    links[excel_row] = target
+                safe_target = _sanitize_ticket_url(target)
+                if safe_target:
+                    links[excel_row] = safe_target
 
             if date_idx is not None:
-                parsed = _coerce_map_date(
-                    sheet.cell(row=excel_row, column=date_idx + 1).value,
-                    workbook_epoch=workbook_epoch,
-                )
+                raw_date = sheet.cell(row=excel_row, column=date_idx + 1).value
+                if isinstance(raw_date, str) and raw_date.startswith("="):
+                    if eval_workbook is None:
+                        eval_workbook = load_workbook(path_text, read_only=True, data_only=True)
+                        eval_name = next((s for s in eval_workbook.sheetnames if s.casefold() == "data"), None)
+                        eval_sheet = eval_workbook[eval_name] if eval_name is not None else eval_workbook.active
+                    if eval_sheet is not None:
+                        raw_date = eval_sheet.cell(row=excel_row, column=date_idx + 1).value
+                parsed = _coerce_map_date(raw_date, workbook_epoch=workbook_epoch)
                 if parsed is not None:
                     dates[excel_row] = parsed
 
         return tuple(links.items()), tuple(dates.items())
     finally:
+        if eval_workbook is not None:
+            eval_workbook.close()
         workbook.close()
 
 
@@ -585,7 +654,7 @@ def extract_map_items_from_xlsx(
     result: list[ChecklistItem] = []
     seen: set[str] = set()
     for excel_row, row in enumerate(rows[header_row_idx + 1:], start=header_row_idx + 2):
-        title = _row_value(row, title_idx)
+        title = clean_text(_row_value(row, title_idx))
         commercial_code = _row_value(row, code_idx)
         ticket_number = _row_value(row, ticket_idx)
         if status_idx is not None and _map_status_is_rejected(_row_value(row, status_idx)):

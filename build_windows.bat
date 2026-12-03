@@ -8,6 +8,11 @@ python -m PyInstaller --noconfirm --clean --windowed ^
   --icon "collaudo_suite\assets\app_icon.ico" ^
   --collect-all matplotlib ^
   --collect-all nltk ^
+  --collect-all onnxruntime ^
+  --collect-all tokenizers ^
+  --add-data "collaudo_suite\assets\Dizionario_tecnico.csv;collaudo_suite\assets" ^
+  --add-data "collaudo_suite\assets\Regole_classificazione.json;collaudo_suite\assets" ^
+  --add-data "collaudo_suite\assets\GUIDA_SEMANTICA.md;collaudo_suite\assets" ^
   --hidden-import PySide6.QtPrintSupport ^
   --hidden-import PySide6.QtPdf ^
   --hidden-import PySide6.QtPdfWidgets ^

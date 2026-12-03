@@ -3,16 +3,17 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-
 # Conservative Italian stopword fallback. It is intentionally small: in technical
 # logs, aggressive stopword removal can remove useful context.
 FALLBACK_STOPWORDS = {
     "a", "ad", "al", "allo", "alla", "ai", "agli", "alle", "anche", "che", "chi", "ci",
-    "coi", "col", "con", "da", "dal", "dallo", "dalla", "dai", "dagli", "dalle", "de", "dei",
-    "del", "dello", "della", "degli", "delle", "di", "e", "ed", "gli", "i", "il", "in", "la",
-    "le", "lo", "ma", "nel", "nello", "nella", "nei", "negli", "nelle", "non", "o", "od", "per",
-    "piu", "se", "su", "sul", "sullo", "sulla", "sui", "sugli", "sulle", "tra", "un", "una",
-    "uno", "come", "dove", "quando", "quindi", "poi", "prima", "dopo", "essere", "avere",
+    "cioe", "cioè", "coi", "col", "con", "cosi", "così", "da", "dal", "dallo", "dalla",
+    "dai", "dagli", "dalle", "de", "dei", "del", "dello", "della", "degli", "delle",
+    "di", "e", "ed", "è", "gia", "già", "gli", "i", "il", "in", "la", "le", "lo", "ma",
+    "nel", "nello", "nella", "nei", "negli", "nelle", "non", "o", "od", "per", "pero",
+    "però", "piu", "più", "puo", "può", "se", "su", "sul", "sullo", "sulla", "sui",
+    "sugli", "sulle", "tra", "un", "una", "uno", "come", "dove", "quando", "quindi",
+    "poi", "prima", "dopo", "essere", "avere",
 }
 
 # Technical codes that must survive punctuation cleanup, for example: E32.0,
@@ -23,7 +24,7 @@ TECH_CODE_PATTERNS = [
     re.compile(r"\b[A-Z]{1,4}=\d+(?:[.,]\d+)?\b", re.IGNORECASE),
 ]
 
-_WORD_RE = re.compile(r"[a-zA-Z0-9]+")
+_WORD_RE = re.compile(r"[a-zA-ZÀ-ÖØ-öø-ÿ0-9]+")
 _AXIS_RE = re.compile(r"\basse\s+([XYZAC])\b", re.IGNORECASE)
 
 
@@ -37,13 +38,14 @@ class NormalizedText:
 class TextNormalizer:
     """Normalize Italian technical text without destroying machine codes."""
 
-    def __init__(self, stemming: bool = True):
+    def __init__(self, stemming: bool = True, use_nltk: bool = True):
         self.stemming_requested = stemming
         self.stop_words = set(FALLBACK_STOPWORDS)
         self.stemmer = None
         self.using_nltk_stopwords = False
         self.warning: str | None = None
-        self._init_optional_nltk()
+        if use_nltk:
+            self._init_optional_nltk()
 
     def _init_optional_nltk(self) -> None:
         """Load local NLTK data only. Do not download at runtime."""

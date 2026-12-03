@@ -61,7 +61,11 @@ Section "Collaudo Suite" SecMain
 SectionEnd
 
 Section "Uninstall"
-  RMDir /r "$INSTDIR"
+  Delete "$INSTDIR\${APP_EXE}"
+  Delete "$INSTDIR\Uninstall.exe"
+  Delete "$INSTDIR\version.txt"
+  RMDir /r "$INSTDIR\_internal"
+  RMDir "$INSTDIR"
 
   Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}\Disinstalla.lnk"

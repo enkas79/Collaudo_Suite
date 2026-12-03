@@ -14,13 +14,34 @@ on:
       - collaudo_suite/assets/app_icon.png
       - packaging/windows/installer.nsi
       - build_windows.bat
+  pull_request:
+    branches: [master]
   workflow_dispatch: {}
 
 permissions:
   contents: write
 
 jobs:
+  quality:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest ruff
+      - name: Lint (ruff)
+        run: python -m ruff check collaudo_suite tests tools
+      - name: Test suite (pytest)
+        run: python -m pytest -v
+
   version:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.read.outputs.version }}
@@ -30,7 +51,8 @@ jobs:
         run: echo "version=$(tr -d '[:space:]' < version.txt)" >> "$GITHUB_OUTPUT"
 
   build-windows:
-    needs: version
+    if: github.event_name != 'pull_request'
+    needs: [version, quality]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,6 +71,11 @@ jobs:
           --icon "collaudo_suite\assets\app_icon.ico"
           --collect-all matplotlib
           --collect-all nltk
+          --collect-all onnxruntime
+          --collect-all tokenizers
+          --add-data "collaudo_suite\assets\Dizionario_tecnico.csv;collaudo_suite\assets"
+          --add-data "collaudo_suite\assets\Regole_classificazione.json;collaudo_suite\assets"
+          --add-data "collaudo_suite\assets\GUIDA_SEMANTICA.md;collaudo_suite\assets"
           --hidden-import PySide6.QtPrintSupport
           --hidden-import PySide6.QtPdf
           --hidden-import PySide6.QtPdfWidgets
@@ -78,6 +105,7 @@ jobs:
             packaging/windows/CollaudoSuite-Setup-${{ needs.version.outputs.version }}.exe.sha256
 
   release:
+    if: github.event_name != 'pull_request'
     needs: [version, build-windows]
     runs-on: ubuntu-latest
     steps:

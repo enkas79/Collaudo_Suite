@@ -4,21 +4,23 @@ import os
 import re
 import textwrap
 from pathlib import Path
+from typing import ClassVar
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import QObject, QSettings, Qt, QStandardPaths, QThread, Signal
+from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, QThread, Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QGridLayout,
-    QHeaderView,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
@@ -28,22 +30,22 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QSpinBox,
-    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
 from ..control_exchange import ExternalControl
-from .exporters import export_report
-from .models import AnalysisParams, AnalysisReport
-from .worker import AnalysisWorker
-
-
 from ..pdf_viewer import show_guide_pdf
 from ..styles import ANALYZER_QSS, enable_styled_combo_popup
+from .exporters import export_report
+from .memory_ui import MemoryPanel
+from .models import AnalysisParams, AnalysisReport
+from .semantic import MODEL_FILE, SEED, TechnicalDictionary, default_model_dir
+from .worker import AnalysisWorker
 
 
 class ReportExportWorker(QObject):
@@ -147,7 +149,11 @@ class AnalyzerWindow(QMainWindow):
         controls_layout.addLayout(search_grid)
 
         controls_layout.addWidget(self._separator())
-        controls_layout.addWidget(self._section_label("ORIGINE DATI"))
+        self.source_dialog = QDialog(self)
+        self.source_dialog.setWindowTitle("Origine dati e foglio Excel")
+        self.source_dialog.setMinimumWidth(420)
+        source_layout = QVBoxLayout(self.source_dialog)
+        source_layout.addWidget(self._section_label("ORIGINE DATI"))
         coord_grid = QGridLayout()
         coord_grid.addWidget(QLabel("Riga start"), 0, 0)
         coord_grid.addWidget(QLabel("Col. analisi"), 0, 1)
@@ -158,7 +164,7 @@ class AnalyzerWindow(QMainWindow):
         coord_grid.addWidget(self.txt_start, 1, 0)
         coord_grid.addWidget(self.txt_col, 1, 1)
         coord_grid.addWidget(self.txt_date, 1, 2)
-        controls_layout.addLayout(coord_grid)
+        source_layout.addLayout(coord_grid)
 
         period_grid = QGridLayout()
         period_grid.addWidget(QLabel("Anomalie negli ultimi"), 0, 0)
@@ -180,7 +186,21 @@ class AnalyzerWindow(QMainWindow):
         self.chk_all_sheets = QCheckBox("Tutti i fogli")
         self.chk_all_sheets.stateChanged.connect(self._toggle_sheet_field)
         sheet_grid.addWidget(self.chk_all_sheets, 1, 1)
-        controls_layout.addLayout(sheet_grid)
+        source_layout.addWidget(self._section_label("FOGLIO EXCEL"))
+        source_layout.addLayout(sheet_grid)
+        source_buttons = QHBoxLayout()
+        save_source = QPushButton("Salva impostazioni")
+        save_source.clicked.connect(self._accept_source_settings)
+        cancel_source = QPushButton("Annulla")
+        cancel_source.clicked.connect(self.source_dialog.reject)
+        source_buttons.addStretch(1)
+        source_buttons.addWidget(save_source)
+        source_buttons.addWidget(cancel_source)
+        source_layout.addLayout(source_buttons)
+        self.lbl_source = QLabel("")
+        self.lbl_source.setWordWrap(True)
+        self.lbl_source.setToolTip("Modifica da Strumenti > Origine dati e foglio Excel")
+        controls_layout.addWidget(self.lbl_source)
 
         self.chk_stem = QCheckBox("Stemming italiano")
         self.chk_stem.setChecked(True)
@@ -189,20 +209,49 @@ class AnalyzerWindow(QMainWindow):
         controls_layout.addWidget(self._separator())
         controls_layout.addWidget(self._section_label("ANALISI AVANZATA"))
         self.combo_algo = QComboBox()
-        self.combo_algo.addItem("Combinato - consigliato", "combinato")
-        self.combo_algo.addItem("Fuzzy", "fuzzy")
-        self.combo_algo.addItem("Jaccard", "jaccard")
+        self.combo_algo.addItem("Semantico ONNX - consigliato", "semantico")
+        self.combo_algo.addItem("Classico (senza ONNX)", "combinato")
         enable_styled_combo_popup(self.combo_algo)
         controls_layout.addWidget(self.combo_algo)
 
-        advanced = QGridLayout()
+        self.txt_model = self._line_edit("")
+        self.txt_model.setPlaceholderText(default_model_dir())
+        self.txt_model.setToolTip("Vuoto: rileva automaticamente models/MiniLM oppure la cartella modello locale utente.")
+        self.btn_model = QPushButton("Scegli cartella modello")
+        self.btn_model.clicked.connect(self._choose_model)
+        self.btn_auto_model = QPushButton("Rileva cartella modello")
+        self.btn_auto_model.clicked.connect(self._reset_model)
+        self.lbl_model = QLabel("")
+        self.lbl_model.setWordWrap(True)
+        self.txt_model.editingFinished.connect(self._refresh_model)
+        self.txt_dictionary = self._line_edit("")
+        self.txt_dictionary.setPlaceholderText("Dizionario_tecnico.csv (incluso)")
+        self.txt_dictionary.setToolTip(str(SEED))
+        self.btn_dictionary = QPushButton("Scegli dizionario CSV")
+        self.btn_dictionary.clicked.connect(self._choose_dictionary)
+        self.btn_default_dictionary = QPushButton("Usa dizionario incluso")
+        self.btn_default_dictionary.clicked.connect(self._reset_dictionary)
+        self.lbl_dictionary = QLabel("")
+        self.lbl_dictionary.setWordWrap(True)
+        self.chk_memory = QCheckBox("Usa memoria associazioni validate")
+        self.chk_memory.setChecked(True)
+        self.chk_memory.setToolTip("Solo raggruppamento ONNX; non ricerca keyword. Disattiva per confronto senza memoria.")
+        self._semantic_widgets = (self.txt_model, self.btn_model, self.btn_auto_model, self.lbl_model, self.txt_dictionary,
+                                  self.btn_dictionary, self.btn_default_dictionary, self.lbl_dictionary, self.chk_memory)
+        for widget in self._semantic_widgets:
+            controls_layout.addWidget(widget)
+        self.txt_dictionary.editingFinished.connect(self._refresh_dictionary)
+
+        self.advanced_widget = QWidget()
+        advanced = QGridLayout(self.advanced_widget)
+        advanced.setContentsMargins(0, 0, 0, 0)
         advanced.addWidget(QLabel("Limite n2"), 0, 0)
         advanced.addWidget(QLabel("Max bucket"), 0, 1)
         self.spin_exhaustive = self._spinbox(100, 20000, 1800, 100)
         self.spin_bucket = self._spinbox(50, 10000, 900, 50)
         advanced.addWidget(self.spin_exhaustive, 1, 0)
         advanced.addWidget(self.spin_bucket, 1, 1)
-        controls_layout.addLayout(advanced)
+        controls_layout.addWidget(self.advanced_widget)
 
         scroll = QScrollArea()
         scroll.setObjectName("sidebarScroll")
@@ -227,7 +276,7 @@ class AnalyzerWindow(QMainWindow):
         self.btn_export.clicked.connect(self.export_analysis_report)
         self.btn_exit = QPushButton("Esci")
         self.btn_exit.setObjectName("btnExit")
-        self.btn_exit.clicked.connect(QApplication.instance().quit)
+        self.btn_exit.clicked.connect(lambda: self.window().close())
         action_layout.addWidget(self.btn_analyze, 0, 0)
         action_layout.addWidget(self.btn_stop, 0, 1)
         action_layout.addWidget(self.btn_export, 1, 0)
@@ -257,12 +306,12 @@ class AnalyzerWindow(QMainWindow):
 
         controls_tab = QWidget()
         controls_tab_layout = QVBoxLayout(controls_tab)
-        intro = QLabel("Verifica e modifica il testo operativo, poi trasferisci i controlli selezionati direttamente alla Checklist.")
+        intro = QLabel("Verifica e modifica il testo operativo. Le segnalazioni non raggruppate con indicatori di attenzione sono proposte non selezionate: validale prima di inviarle alla Checklist.")
         intro.setWordWrap(True)
         controls_tab_layout.addWidget(intro)
-        self.controls_table = QTableWidget(0, 8)
+        self.controls_table = QTableWidget(0, 9)
         self.controls_table.setHorizontalHeaderLabels(
-            ["Usa", "Anomalia originale", "Controllo da eseguire", "Occ.", "Data", "Macchina", "Categoria", "Ticket"]
+            ["Usa", "Anomalia originale", "Controllo da eseguire", "Occ.", "Data", "Macchina", "Categoria", "Ticket", "Priorita proposta"]
         )
         self.controls_table.verticalHeader().setVisible(False)
         self.controls_table.setWordWrap(True)
@@ -271,7 +320,7 @@ class AnalyzerWindow(QMainWindow):
         header_view.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header_view.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         header_view.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        for col in (3, 4, 5, 6, 7):
+        for col in (3, 4, 5, 6, 7, 8):
             header_view.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         controls_tab_layout.addWidget(self.controls_table, 1)
 
@@ -289,6 +338,30 @@ class AnalyzerWindow(QMainWindow):
         buttons.addWidget(self.btn_send_controls)
         controls_tab_layout.addLayout(buttons)
         self.tabs.addTab(controls_tab, "Controlli per Checklist")
+        self.memory_panel = MemoryPanel(self)
+        self.tabs.addTab(self.memory_panel, "Memoria associazioni")
+        review_tab = QWidget()
+        review_layout = QVBoxLayout(review_tab)
+        review_info = QLabel("Segnalazioni con indicatori di attenzione e righe non raggruppate. La priorita e una proposta, non un giudizio di sicurezza. Verificare sempre la fonte.")
+        review_info.setWordWrap(True)
+        review_layout.addWidget(review_info)
+        self.review_filter = QComboBox()
+        for label, value in (("Tutte da riesaminare", "all"), ("Prioritarie", "Prioritaria"), ("Da verificare", "Da verificare"), ("Non raggruppate", "ungrouped")):
+            self.review_filter.addItem(label, value)
+        enable_styled_combo_popup(self.review_filter)
+        review_layout.addWidget(self.review_filter)
+        self.review_table = QTableWidget(0, 6)
+        self.review_table.setHorizontalHeaderLabels(["Priorita proposta", "Categoria", "Descrizione", "Evidenza", "Fonte", "Gruppo"])
+        self.review_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.review_table.setWordWrap(True)
+        self.review_table.verticalHeader().setVisible(False)
+        for col in (0, 1, 4, 5):
+            self.review_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        for col in (2, 3):
+            self.review_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
+        review_layout.addWidget(self.review_table, 1)
+        self.review_filter.currentIndexChanged.connect(self._populate_review_table)
+        self.tabs.addTab(review_tab, "Da riesaminare")
         content_layout.addWidget(self.tabs, 1)
 
         status = QFrame()
@@ -306,11 +379,15 @@ class AnalyzerWindow(QMainWindow):
         root.addWidget(content, 1)
         self.apply_stylesheet()
         self._load_settings()
+        self._toggle_semantic_fields()
+        self._refresh_model()
+        self._refresh_dictionary()
+        self._refresh_source_summary()
         self._sync_search_profile()
         self.combo_profile.activated.connect(self._apply_search_profile)
         for spin in self._profile_spins():
             spin.valueChanged.connect(self._sync_search_profile)
-        self.combo_algo.currentIndexChanged.connect(self._sync_search_profile)
+        self.combo_algo.currentIndexChanged.connect(self._engine_changed)
         self.chk_stem.toggled.connect(self._sync_search_profile)
 
     @staticmethod
@@ -342,39 +419,213 @@ class AnalyzerWindow(QMainWindow):
         spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
         return spin
 
+    def _refresh_source_summary(self):
+        sheet = "Tutti i fogli" if self.chk_all_sheets.isChecked() else self.txt_sheet.text()
+        self.lbl_source.setText(f"{sheet} | riga {self.txt_start.text()} | testo {self.txt_col.text()} | data {self.txt_date.text() or '-'}")
+
+    def _accept_source_settings(self):
+        from .excel_utils import cell_to_indices, col_to_index
+        try:
+            row, _ = cell_to_indices(self.txt_start.text())
+            if row >= 1048576 or col_to_index(self.txt_col.text()) >= 16384:
+                raise ValueError("Riga o colonna oltre i limiti di Excel.")
+            if self.txt_date.text().strip() and col_to_index(self.txt_date.text()) >= 16384:
+                raise ValueError("Colonna data oltre i limiti di Excel.")
+            if not self.chk_all_sheets.isChecked() and not self.txt_sheet.text().strip():
+                raise ValueError("Indicare il nome del foglio oppure selezionare Tutti i fogli.")
+        except ValueError as exc:
+            QMessageBox.warning(self.source_dialog, "Origine dati non valida", str(exc))
+            return
+        self.source_dialog.accept()
+
+    def show_source_settings(self):
+        if self.worker is not None and self.worker.isRunning():
+            QMessageBox.information(self, "Analisi in corso", "Terminare l'analisi prima di modificare la sorgente.")
+            return
+        fields = (self.txt_start, self.txt_col, self.txt_date, self.txt_sheet)
+        snapshot = [field.text() for field in fields]
+        all_sheets = self.chk_all_sheets.isChecked()
+        if self.source_dialog.exec() == QDialog.DialogCode.Accepted:
+            self._save_source_settings()
+            self.settings.sync()
+        else:
+            for field, value in zip(fields, snapshot, strict=True):
+                field.setText(value)
+            self.chk_all_sheets.setChecked(all_sheets)
+        self._refresh_source_summary()
+
+    def show_classification_settings(self):
+        from .classification import SEED_RULES, ClassificationRules
+        if self.worker is not None and self.worker.isRunning():
+            QMessageBox.information(self, "Analisi in corso", "Terminare l'analisi prima di modificare le regole.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Regole di classificazione e priorita")
+        dialog.setMinimumWidth(520)
+        layout = QVBoxLayout(dialog)
+        label = QLabel("Regole JSON per categorie e priorita proposte. Vuoto = regole incluse. Non sostituiscono la valutazione tecnica.")
+        label.setWordWrap(True)
+        layout.addWidget(label)
+        path = self._line_edit(self.classification_path, str(SEED_RULES))
+        layout.addWidget(path)
+        choose = QPushButton("Scegli file JSON")
+        choose.clicked.connect(lambda: self._choose_classification_file(path, dialog))
+        layout.addWidget(choose)
+        reset = QPushButton("Usa regole incluse")
+        reset.clicked.connect(path.clear)
+        layout.addWidget(reset)
+        save = QPushButton("Salva impostazioni")
+        cancel = QPushButton("Annulla")
+        def accept():
+            try:
+                ClassificationRules(path.text().strip())
+            except Exception as exc:
+                QMessageBox.warning(dialog, "Regole non valide", str(exc))
+                return
+            self.classification_path = path.text().strip()
+            self._save_settings()
+            self.settings.sync()
+            dialog.accept()
+        save.clicked.connect(accept)
+        cancel.clicked.connect(dialog.reject)
+        layout.addWidget(save)
+        layout.addWidget(cancel)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    @staticmethod
+    def _choose_classification_file(field, parent):
+        path, _ = QFileDialog.getOpenFileName(parent, "Regole di classificazione", field.text(), "JSON (*.json)")
+        if path:
+            field.setText(path)
+
     def _toggle_sheet_field(self) -> None:
         self.txt_sheet.setEnabled(not self.chk_all_sheets.isChecked())
 
-    # Soglia keyword, soglia gruppi, occorrenze, limite esaustivo, bucket.
-    _SEARCH_PROFILES = {
+    # Le soglie dei due motori non sono direttamente confrontabili.
+    _CLASSIC_PROFILES: ClassVar[dict[str, tuple[int, ...]]] = {
         "ampio": (50, 45, 2, 5000, 2000),
         "bilanciato": (65, 55, 2, 5000, 1500),
         "restrittivo": (85, 80, 3, 1800, 900),
     }
+    _SEMANTIC_PROFILES: ClassVar[dict[str, tuple[int, ...]]] = {
+        "ampio": (60, 65, 2),
+        "bilanciato": (70, 75, 2),
+        "restrittivo": (80, 85, 3),
+    }
+
+    def _semantic_selected(self):
+        return self.combo_algo.currentData() == "semantico"
 
     def _profile_spins(self) -> tuple[QSpinBox, ...]:
         return (self.spin_keyword_threshold, self.spin_thresh, self.spin_occ,
                 self.spin_exhaustive, self.spin_bucket)
 
+    def _profiles(self):
+        return self._SEMANTIC_PROFILES if self._semantic_selected() else self._CLASSIC_PROFILES
+
     def _apply_search_profile(self, index: int) -> None:
-        values = self._SEARCH_PROFILES.get(self.combo_profile.itemData(index))
+        values = self._profiles().get(self.combo_profile.itemData(index))
         if values is None:
             return
-        for spin, value in zip(self._profile_spins(), values):
+        for spin, value in zip(self._profile_spins(), values, strict=False):
             spin.setValue(value)
-        self.combo_algo.setCurrentIndex(self.combo_algo.findData("combinato"))
-        self.chk_stem.setChecked(True)
+        self.chk_stem.setChecked(not self._semantic_selected())
         self._sync_search_profile()
 
     def _sync_search_profile(self, *_args: object) -> None:
         values = tuple(spin.value() for spin in self._profile_spins())
-        key = "custom"
-        if self.combo_algo.currentData() == "combinato" and self.chk_stem.isChecked():
-            key = next((name for name, preset in self._SEARCH_PROFILES.items()
-                        if preset == values), "custom")
+        if self._semantic_selected():
+            values = values[:3]
+        key = next((name for name, preset in self._profiles().items() if preset == values), "custom")
+        if not self._semantic_selected() and not self.chk_stem.isChecked():
+            key = "custom"
         self.combo_profile.setCurrentIndex(self.combo_profile.findData(key))
 
+    def _engine_changed(self, *_args):
+        self._toggle_semantic_fields()
+        if self._semantic_selected():
+            self._restore_semantic_profile()
+        else:
+            self._store_semantic_profile()
+            self._apply_search_profile(self.combo_profile.findData("bilanciato"))
+        self._sync_search_profile()
+
+    def _toggle_semantic_fields(self, *_args) -> None:
+        enabled = self._semantic_selected()
+        for widget in self._semantic_widgets:
+            widget.setVisible(enabled)
+        self.chk_stem.setVisible(not enabled)
+        self.advanced_widget.setVisible(not enabled)
+        if enabled:
+            self.chk_stem.setChecked(False)
+
+    def _choose_model(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "Cartella modello ONNX", self.txt_model.text() or default_model_dir())
+        if path:
+            self.txt_model.setText(path)
+            self._refresh_model()
+
+    def _reset_model(self) -> None:
+        self.txt_model.clear()
+        self._refresh_model()
+
+    def _refresh_model(self) -> None:
+        automatic = default_model_dir()
+        self.txt_model.setPlaceholderText(automatic)
+        directory = Path(self.txt_model.text().strip() or automatic).expanduser()
+        missing = [name for name in (MODEL_FILE, 'tokenizer.json') if not (directory / name).is_file()]
+        if missing:
+            self.lbl_model.setText("Modello non pronto: manca " + ", ".join(missing) + ".")
+        else:
+            self.lbl_model.setText("File modello presenti; checksum verificati all'analisi.")
+        self.lbl_model.setToolTip(str(directory))
+
+    def _choose_dictionary(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Dizionario tecnico (anche SharePoint sincronizzato)", self.txt_dictionary.text() or str(SEED), "CSV (*.csv)")
+        if path:
+            self.txt_dictionary.setText(path)
+            self._refresh_dictionary()
+
+    def _reset_dictionary(self) -> None:
+        self.txt_dictionary.clear()
+        self._refresh_dictionary()
+
+    def _refresh_dictionary(self) -> None:
+        try:
+            d = TechnicalDictionary(self.txt_dictionary.text().strip())
+            name = "Dizionario incluso" if not self.txt_dictionary.text().strip() else d.path.name
+            self.lbl_dictionary.setText(f"{name}: {len(d.aliases)} regole attive, {d.inactive_rows} inattive.")
+            self.lbl_dictionary.setToolTip(str(d.path))
+        except Exception as exc:
+            self.lbl_dictionary.setText(f"Dizionario non valido: {exc}")
+
+    def _store_semantic_profile(self):
+        self.settings.setValue("semantic_keyword_threshold", self.spin_keyword_threshold.value())
+        self.settings.setValue("semantic_threshold", self.spin_thresh.value())
+        self.settings.setValue("semantic_min_occurrences", self.spin_occ.value())
+
+    def _restore_semantic_profile(self):
+        for key, spin, default in (("semantic_keyword_threshold", self.spin_keyword_threshold, 70),
+                                   ("semantic_threshold", self.spin_thresh, 75),
+                                   ("semantic_min_occurrences", self.spin_occ, 2)):
+            try:
+                spin.setValue(int(self.settings.value(key, default)))
+            except (TypeError, ValueError):
+                spin.setValue(default)
+        self.chk_stem.setChecked(False)
+
     def _load_settings(self) -> None:
+        saved_model = str(self.settings.value("model_dir", "") or "")
+        auto_model = Path(default_model_dir())
+        if saved_model and not all((Path(saved_model) / n).is_file() for n in (MODEL_FILE, "tokenizer.json")) and all((auto_model / n).is_file() for n in (MODEL_FILE, "tokenizer.json")):
+            saved_model = ""
+        self.txt_model.setText(saved_model)
+        # 1.8: nuova preferenza; default e il dizionario incluso aggiornato.
+        self.txt_dictionary.setText(str(self.settings.value("dictionary_path_v18", "") or ""))
+        self.chk_memory.setChecked(str(self.settings.value("use_association_memory", True)).lower() in {"true", "1", "yes"})
         self.txt_start.setText(str(self.settings.value("start_cell", "14")))
         self.txt_col.setText(str(self.settings.value("target_col", "B")))
         self.txt_date.setText(str(self.settings.value("date_col", "E")))
@@ -404,41 +655,40 @@ class AnalyzerWindow(QMainWindow):
         if period_idx >= 0:
             self.combo_period.setCurrentIndex(period_idx)
 
-        saved_algo = str(self.settings.value("algorithm", "combinato"))
-        algo_idx = self.combo_algo.findData(saved_algo)
-        if algo_idx >= 0:
-            self.combo_algo.setCurrentIndex(algo_idx)
-
-        for key, spin, default in (
-            ("keyword_threshold", self.spin_keyword_threshold, 70),
-            ("threshold", self.spin_thresh, 70),
-            ("min_occurrences", self.spin_occ, 3),
-            ("exhaustive_limit", self.spin_exhaustive, 1800),
-            ("max_bucket_size", self.spin_bucket, 900),
-        ):
+        # ONNX is the default at every launch; legacy is an explicit fallback.
+        self.combo_algo.setCurrentIndex(self.combo_algo.findData("semantico"))
+        self._restore_semantic_profile()
+        for key, spin, default in (("exhaustive_limit", self.spin_exhaustive, 1800),
+                                   ("max_bucket_size", self.spin_bucket, 900)):
             try:
                 spin.setValue(int(self.settings.value(key, default)))
             except (TypeError, ValueError):
                 spin.setValue(default)
 
         self._last_dir = str(self.settings.value("last_dir", ""))
+        self.classification_path = str(self.settings.value("classification_path", "") or "")
 
-    def _save_settings(self) -> None:
+    def _save_source_settings(self):
         self.settings.setValue("start_cell", self.txt_start.text().strip() or "14")
         self.settings.setValue("target_col", self.txt_col.text().strip() or "B")
         self.settings.setValue("date_col", self.txt_date.text().strip())
         self.settings.setValue("sheet_name", self.txt_sheet.text().strip() or "Punti Aperti")
         self.settings.setValue("analyze_all_sheets", self.chk_all_sheets.isChecked())
+
+    def _save_settings(self) -> None:
+        self.settings.setValue("model_dir", self.txt_model.text().strip())
+        self.settings.setValue("dictionary_path_v18", self.txt_dictionary.text().strip())
+        self.settings.setValue("use_association_memory", self.chk_memory.isChecked())
+        self._save_source_settings()
         self.settings.setValue("stemming", self.chk_stem.isChecked())
         period_data = self.combo_period.currentData()
         self.settings.setValue("period_months", int(period_data if period_data is not None else 12))
-        self.settings.setValue("algorithm", str(self.combo_algo.currentData() or "combinato"))
-        self.settings.setValue("keyword_threshold", self.spin_keyword_threshold.value())
-        self.settings.setValue("threshold", self.spin_thresh.value())
-        self.settings.setValue("min_occurrences", self.spin_occ.value())
+        if self._semantic_selected():
+            self._store_semantic_profile()
         self.settings.setValue("exhaustive_limit", self.spin_exhaustive.value())
         self.settings.setValue("max_bucket_size", self.spin_bucket.value())
         self.settings.setValue("last_dir", self._last_dir)
+        self.settings.setValue("classification_path", self.classification_path)
 
     def show_help(self) -> None:
         show_guide_pdf(self)
@@ -468,8 +718,12 @@ class AnalyzerWindow(QMainWindow):
             date_col=self.txt_date.text().strip().upper(),
             sheet_name=self.txt_sheet.text().strip() or "Punti Aperti",
             analyze_all_sheets=self.chk_all_sheets.isChecked(),
-            stemming=self.chk_stem.isChecked(),
-            algorithm=str(self.combo_algo.currentData() or "combinato"),
+            stemming=self.chk_stem.isChecked() if not self._semantic_selected() else False,
+            algorithm=str(self.combo_algo.currentData() or "semantico"),
+            use_memory=self.chk_memory.isChecked(),
+            model_dir=self.txt_model.text().strip(),
+            dictionary_path=self.txt_dictionary.text().strip(),
+            classification_path=self.classification_path,
             exhaustive_limit=self.spin_exhaustive.value(),
             max_bucket_size=self.spin_bucket.value(),
         )
@@ -486,6 +740,9 @@ class AnalyzerWindow(QMainWindow):
         self.btn_export.setEnabled(False)
         self.btn_send_controls.setEnabled(False)
         self.analysis_report = None
+        self.memory_panel.set_report(None)
+        self.review_table.setRowCount(0)
+        self.memory_panel.set_busy(True)
         self.txt_out.clear()
         self.controls_table.setRowCount(0)
         self._clear_chart()
@@ -528,11 +785,25 @@ class AnalyzerWindow(QMainWindow):
     def on_error(self, message: str) -> None:
         self._analysis_ended()
         self.lbl_status.setText("Errore.")
-        QMessageBox.critical(self, "Errore analisi", message)
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Critical)
+        box.setWindowTitle("Errore analisi")
+        main, _, details = message.partition("\n\nDettagli tecnici:\n")
+        box.setText(main)
+        if details:
+            box.setDetailedText(details)
+        try:
+            box.exec()
+        finally:
+            box.deleteLater()
 
     def on_finished(self, report: AnalysisReport) -> None:
         self.analysis_report = report
         self._analysis_ended()
+        self.memory_panel.set_report(report)
+        self._populate_review_table()
+        self._refresh_model()
+        self._refresh_dictionary()
         if report.mode == "cancelled":
             self.lbl_status.setText("Analisi interrotta.")
             return
@@ -546,13 +817,31 @@ class AnalyzerWindow(QMainWindow):
             self.btn_send_controls.setEnabled(True)
             self.tabs.setCurrentIndex(2)
 
+    def _populate_review_table(self, *_):
+        rows = self.analysis_report.screening_rows if self.analysis_report else []
+        mode = self.review_filter.currentData()
+        if mode == "ungrouped":
+            rows = [r for r in rows if r["GRUPPO"] == "Non raggruppata"]
+        elif mode != "all":
+            rows = [r for r in rows if r["PRIORITA PROPOSTA"] == mode]
+        self.review_table.setRowCount(len(rows))
+        for i, row in enumerate(rows):
+            values = (row["PRIORITA PROPOSTA"], row["CATEGORIA PROPOSTA"], row["TESTO_ORIGINALE"], row["EVIDENZA PRIORITA"], f'{row["FILE"]} | {row["FOGLIO"]} | {row["CELLA"]}', row["GRUPPO"])
+            for j, value in enumerate(values):
+                item = QTableWidgetItem(str(value))
+                item.setToolTip(str(value))
+                self.review_table.setItem(i, j, item)
+        self.review_table.resizeRowsToContents()
+
     def _analysis_ended(self) -> None:
         self.btn_analyze.setEnabled(True)
         self.btn_stop.setEnabled(False)
+        self.memory_panel.set_busy(False)
 
     def _clear_chart(self) -> None:
         if self.canvas:
             self.layout_chart.removeWidget(self.canvas)
+            self.canvas.figure.clear()
             self.canvas.deleteLater()
             self.canvas = None
         self.tabs.setTabEnabled(1, False)
@@ -590,33 +879,50 @@ class AnalyzerWindow(QMainWindow):
         return f"Verificare: {cleaned}"
 
     def _populate_controls_table(self, report: AnalysisReport) -> None:
-        rows: list[tuple[str, int, str, str]] = []
+        rows = []
+        def category(row):
+            parts = [str(row.get("CATEGORIA PROPOSTA", "")), str(row.get("CODICI_TECNICI", ""))]
+            return " | ".join(p for p in parts if p and p != "Non classificata")
         if report.mode == "no_keywords":
             for row in report.summary:
-                rows.append((
-                    str(row.get("CONCETTO PRINCIPALE DEL GRUPPO", "")),
-                    int(row.get("NUMERO DI OCCORRENZE", 1) or 1),
-                    str(row.get("DATA PIU RECENTE", "")),
-                    str(row.get("CODICI_TECNICI", "")),
-                ))
+                rows.append((str(row.get("CONCETTO PRINCIPALE DEL GRUPPO", "")),
+                    int(row.get("NUMERO DI OCCORRENZE", 1) or 1), str(row.get("DATA PIU RECENTE", "")),
+                    category(row), str(row.get("PRIORITA PROPOSTA", "")), True, ""))
+            # Include flagged ungrouped rows as optional candidates, never preselected.
+            # Repeated identical descriptions remain one candidate with an exact count.
+            from .memory import key
+            pending = {}
+            for row in report.screening_rows:
+                if row["GRUPPO"] != "Non raggruppata" or row["PRIORITA PROPOSTA"] == "Non determinata":
+                    continue
+                k = key(row["TESTO_ORIGINALE"])
+                if k not in pending:
+                    pending[k] = [row, 0, []]
+                pending[k][1] += 1
+                pending[k][2].append(f'{row["FILE"]} | {row["FOGLIO"]} | {row["CELLA"]}')
+                if row["DATA"] != "N/D" and (pending[k][0]["DATA"] == "N/D" or row["DATA"] > pending[k][0]["DATA"]):
+                    pending[k][0] = row
+            for row, count, sources in pending.values():
+                rows.append((row["TESTO_ORIGINALE"], count, row["DATA"], category(row),
+                    row["PRIORITA PROPOSTA"], False, "\n".join(sources)))
         elif report.mode == "with_keywords":
             for row in report.summary:
-                rows.append((
-                    str(row.get("TESTO TROVATO", "")),
-                    1,
-                    str(row.get("DATA", "")),
-                    str(row.get("CODICI_TECNICI", "")),
-                ))
+                rows.append((str(row.get("TESTO TROVATO", "")), 1, str(row.get("DATA", "")),
+                    category(row), str(row.get("PRIORITA PROPOSTA", "")), True, ""))
 
         self.controls_table.setRowCount(len(rows))
-        for index, (original, occurrences, latest_date, technical_codes) in enumerate(rows):
+        for index, (original, occurrences, latest_date, technical_codes, priority, checked, source) in enumerate(rows):
             use_item = QTableWidgetItem("")
             use_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
-            use_item.setCheckState(Qt.CheckState.Checked)
+            use_item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+            if not checked:
+                use_item.setToolTip("Candidato non raggruppato: validare prima di selezionarlo.")
             self.controls_table.setItem(index, 0, use_item)
 
             original_item = QTableWidgetItem(original)
             original_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            if source:
+                original_item.setToolTip(source)
             self.controls_table.setItem(index, 1, original_item)
             self.controls_table.setItem(index, 2, QTableWidgetItem(self._suggest_control(original)))
 
@@ -626,6 +932,9 @@ class AnalyzerWindow(QMainWindow):
             self.controls_table.setItem(index, 4, QTableWidgetItem(latest_date))
             self.controls_table.setItem(index, 5, QTableWidgetItem(""))
             self.controls_table.setItem(index, 6, QTableWidgetItem(technical_codes))
+            priority_item = QTableWidgetItem(priority or "Non determinata")
+            priority_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            self.controls_table.setItem(index, 8, priority_item)
             self.controls_table.setItem(index, 7, QTableWidgetItem(""))
         self.controls_table.resizeRowsToContents()
 
@@ -642,8 +951,8 @@ class AnalyzerWindow(QMainWindow):
             use_item = self.controls_table.item(row, 0)
             if not use_item or use_item.checkState() != Qt.CheckState.Checked:
                 continue
-            def value(col: int) -> str:
-                item = self.controls_table.item(row, col)
+            def value(col: int, r: int = row) -> str:
+                item = self.controls_table.item(r, col)
                 return item.text().strip() if item else ""
             control_text = value(2)
             if not control_text:
@@ -683,7 +992,7 @@ class AnalyzerWindow(QMainWindow):
 
     def _start_report_export(self, report: AnalysisReport, path: str, selected_filter: str) -> None:
         worker = ReportExportWorker(report, path, selected_filter)
-        thread = QThread(self)
+        thread = QThread()
         worker.moveToThread(thread)
         worker.finished.connect(self._on_export_finished)
         worker.failed.connect(self._on_export_failed)
@@ -747,7 +1056,7 @@ class AnalyzerWindow(QMainWindow):
             self._export_thread.quit()
             self._export_thread.wait(timeout_ms)
 
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def closeEvent(self, event) -> None:
         self._save_settings()
         self.wait_for_background_tasks(1500)
         event.accept()

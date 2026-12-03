@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "categorie": [
+    {
+      "categoria": "Meccanica",
+      "pattern": "\\b(?:mandrin\\w*|flang\\w*|cuscinet\\w*|pattin\\w*|cremaglier\\w*|soffiett\\w*|serraggi\\w*|spinat\\w*|cernier\\w*|riduttor\\w*|carter\\w*)\\b"
+    },
+    {
+      "categoria": "Geometria / metrologia",
+      "pattern": "\\b(?:planarit[àa]|rettilineit[àa]|ortogonalit[àa]|perpendicolarit[àa]|parallelism\\w*|pivot|offset|ballbar|ripetibilit[àa]|gioc\\w* di inversione|squadr\\w*|tolleranz\\w*)\\b"
+    },
+    {
+      "categoria": "Elettrica",
+      "pattern": "\\b(?:elettric\\w*|connettor\\w*|cablagg\\w*|morsett\\w*|inverter|magnetotermic\\w*|quadro|cav[oi])\\b"
+    },
+    {
+      "categoria": "Software / CNC",
+      "pattern": "\\b(?:cnc|plc|fknc|quicam|quicut|quitool|sinumerik|software|programma|post.?processor|hmi|override|allarm\\w*|jog|mda)\\b"
+    },
+    {
+      "categoria": "Idraulica / pneumatica",
+      "pattern": "\\b(?:pneumatic\\w*|idraulic\\w*|pressostat\\w*|flussostat\\w*|manometr\\w*|vacuostat\\w*|ventos\\w*|pressurizz\\w*|perdita (?:acqua|olio|aria)|centralina)\\b"
+    },
+    {
+      "categoria": "Lubrificazione / raffreddamento",
+      "pattern": "\\b(?:ingrass\\w*|lubrific\\w*|grasso|grease|refrigerant\\w*|chiller|raffreddament\\w*)\\b"
+    },
+    {
+      "categoria": "Sicurezza",
+      "pattern": "\\b(?:emergenz\\w*|interblocc\\w*|barrier\\w*|uomo morto|sicurezza|ripar\\w* di protezione|fine.?corsa)\\b"
+    },
+    {
+      "categoria": "Documentazione",
+      "pattern": "\\b(?:scheda (?:di )?collaudo|documentazion\\w*|manual\\w*|check.?list|archiv\\w*|backup|licenz\\w*)\\b"
+    },
+    {
+      "categoria": "Visione / laser",
+      "pattern": "\\b(?:fotocamer\\w*|bollin\\w*|lastr\\w* acquisit\\w*|laser|telecamer\\w*)\\b"
+    }
+  ],
+  "priorita": [
+    {
+      "livello": "Prioritaria",
+      "pattern": "\\b(?:movimento\\s+(?:non comandato|inatteso|imprevisto)|(?:assi?|macchina)\\s+(?:si muov\\w*|moviment\\w*)\\s+(?:anche\\s+)?(?:con|a)\\s+override\\s*(?:=\\s*)?0|(?:emergenz\\w*|interblocc\\w*|barrier\\w*|uomo morto)\\s+(?:non\\s+(?:funzion\\w*|intervien\\w*|blocca\\w*)|guast\\w*|esclus\\w*)|(?:prosegue|continua)\\s+(?:il\\s+)?(?:ciclo|lavorazione)\\s+(?:nonostante|con)\\s+(?:l[’\\']?\\s*)?allarme)\\b"
+    },
+    {
+      "livello": "Da verificare",
+      "pattern": "\\b(?:emergenz\\w*|interblocc\\w*|barrier\\w*|uomo morto|sicurezza|fine.?corsa|override|stop\\s+nc|allarm\\w*\\s*[:#-]?\\s*\\d{4,}|collision\\w*|interferenz\\w*)\\b"
+    }
+  ]
+}

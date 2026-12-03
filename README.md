@@ -1,8 +1,8 @@
-# Collaudo Suite — 1.6.0
+# Collaudo Suite — 2.1.1
 
 Applicazione desktop Python/PySide6 per il collaudo software: analizza anomalie ricorrenti da file Excel, le trasforma in controlli operativi e le integra nella checklist insieme alle segnalazioni MAP.
 
-**Versione corrente:** 1.6.0 — la fonte ufficiale è [version.txt](version.txt).
+**Versione corrente:** 2.1.1 — la fonte ufficiale è [version.txt](version.txt).
 **Autore:** Enrico Martini.
 
 ## Download e requisiti
@@ -32,7 +32,43 @@ Applicazione desktop Python/PySide6 per il collaudo software: analizza anomalie 
 
 L'integrazione diretta con l'API JARVIS non è più disponibile dalla versione 1.5.0. Utilizzare il file MAP Excel. I riferimenti storici a JARVIS nel changelog non descrivono funzionalità attuali.
 
-## Novità della versione 1.6.0
+## Novità della versione 2.1.1
+
+- **Stabilità GUI e ciclo di vita Qt:** disaccoppiati i `QThread` worker dal parent finestra per prevenire crash C++ in chiusura, gestione sicura dei dialoghi modali (`deleteLater`), arresto ordinato dei timer di avvio e chiusura pulita tramite `closeEvent` da menu/pulsante Esci.
+- **Ottimizzazioni Analyzer e Semantica ONNX:** cache in-process per sessione ONNX e tokenizer (evita ricalcolo SHA-256 su 118 MB ad ogni avvio analisi), regex precompilate, preservazione delle vocali accentate italiane, supporto date seriali numeriche Excel, correzione seeding nel clustering semantico e connessioni SQLite con `WAL` + `timeout`.
+- **Precisione e sicurezza MAP / Export:** allineamento esatto delle righe sparse nei file `.xlsx`, disambiguazione a due passate delle intestazioni MAP, parsing XML protetto con `defusedxml`, validazione rigorosa degli schemi URL (`https`/`http`) per updater e link ticket, sanificazione caratteri XML nei report Excel/Word e supporto CSV legacy (`cp1252`).
+- **Packaging e CI/CD:** disinstallazione NSIS selettiva (preserva eventuali modelli locali in `$INSTDIR`), SSL Windows `truststore` per reti aziendali e job automatico `quality` (`ruff` + `pytest` offscreen) nel workflow GitHub Actions prima della generazione dell'installer.
+
+## Novità della versione 2.1.0
+
+- Memoria associazioni: selezione multipla, creazione di concetti nominati e aggiunta a concetti esistenti. Gestione dei concetti con rinomina, rimozione dei membri, eliminazione e unione esplicita.
+- Migrazione additiva del database SQLite locale; le decisioni a coppie precedenti restano disponibili. Una descrizione appartiene a un solo concetto; rifiuti e vincoli tecnici prevalgono.
+- ONNX suggerisce il concetto più simile confrontando anche gli esempi salvati non presenti nei giornali correnti. I suggerimenti non aggiornano automaticamente la memoria.
+- Nomi validati nei gruppi, grafico e controlli; nuovi campi in Dettaglio e foglio Concetti in Excel. Minimo occorrenze invariato. Manuale PDF aggiornato.
+
+## Novità della versione 2.0.0 (sviluppo)
+
+- Strumenti > Origine dati e foglio Excel: riga, colonne e foglio spostati in una finestra di configurazione con salvataggio/annullamento, mantenendo le preferenze 1.8. Il periodo resta nell'Analyzer.
+- ONNX CPU predefinito, dizionario automatico e memoria SQLite 1.8 invariati. Regole di classificazione multietichetta e priorità proposte configurabili da Strumenti tramite JSON incluso o esterno.
+- Scheda Da riesaminare e foglio omonimo nel report: conserva le anomalie non raggruppate e gli indicatori di attenzione, anche in assenza di ricorrenze. Candidati non raggruppati con indicatori inizialmente deselezionati nella scheda Controlli per Checklist.
+- Sintesi con incidenza sui file ammissibili, categoria e priorità proposte; Dettaglio con percorso sorgente; conteggio righe modificate dal dizionario e checksum regole nei Metadati.
+- Guida operativa PDF rigenerata e integrata (Aiuto > Guida, F1, pulsante ? Analyzer). Vedere [GUIDA_SEMANTICA.md](GUIDA_SEMANTICA.md).
+- Le priorità sono uno screening deterministico, non una valutazione di sicurezza. Pesi 80/20 e soglie ONNX confermati provvisoriamente, da calibrare con benchmark reale.
+
+## Novità della versione 1.8.0 (storico)
+
+- Motore ONNX CPU predefinito ad ogni apertura, rilevamento automatico `models/MiniLM` e percorso dati utente; profili ONNX dedicati (Bilanciato 70/75/2). Modello separato dal pacchetto, verifica SHA-256 mantenuta.
+- Rimangono solo ONNX e Classico (senza ONNX) come modalità selezionabili. Il componente testuale RapidFuzz rimane nel punteggio ONNX; stemming e parametri bucket sono riservati al classico.
+- Dizionario `collaudo_suite/assets/Dizionario_tecnico.csv` già incluso (153 regole validate su 156 nel progetto ricevuto), con selezione opzionale di un CSV SharePoint sincronizzato e indicatore regole.
+- Scheda Memoria associazioni: conferma/rifiuto di coppie originali, revoca, SQLite locale all'utente; applicazione alle analisi ONNX successive con vincoli tecnici e complete-link. Possibile confronto senza memoria. Nessuna approvazione automatica né modifica del CSV.
+- Metadati e Dettaglio tracciabili, foglio Memoria per decisioni presenti nei dati, avvisi per conferme non applicate; script `tools/valuta_profili.py` per confronto offline.
+- Guida tecnica: [GUIDA_SEMANTICA.md](GUIDA_SEMANTICA.md).
+
+## Novità della versione 1.7.0 (prototipo storico)
+
+Motore semantico ONNX CPU opzionale, dizionario CSV locale o sincronizzato SharePoint, estrazione offline di candidati terminologici. Vedere [GUIDA_SEMANTICA.md](GUIDA_SEMANTICA.md) per installazione, limiti e validazione.
+
+## Novità della versione 1.6.0 (storico: profili del motore classico)
 
 Menu Profilo di ricerca in Analyzer. Tutti i parametri restano modificabili; il profilo viene riconosciuto dai valori effettivi, anche al riavvio. Il periodo e la sorgente dati restano indipendenti.
 

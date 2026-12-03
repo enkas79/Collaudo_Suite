@@ -7,14 +7,26 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QDate, QObject, QSettings, QStandardPaths, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QDate,
+    QObject,
+    QSettings,
+    QStandardPaths,
+    Qt,
+    QThread,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import QColor, QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QComboBox,
     QCompleter,
     QDateEdit,
     QFileDialog,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -23,11 +35,9 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
-    QSpinBox,
-    QComboBox,
-    QFrame,
     QScrollArea,
     QSizePolicy,
+    QSpinBox,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -35,21 +45,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .core import (
-    ChecklistItem,
-    ChecklistRecord,
-    export_pdf,
-    get_default_map_xlsx_path,
-    load_map_items_for_filter,
-    available_map_filters,
-    sample_items_from_pool,
-    build_ticket_url,
-    ticket_desc_sort_key,
-)
-
 from ..app_info import get_app_version
 from ..control_exchange import ExternalControl, import_controls
 from ..styles import CHECKLIST_TABLE_QSS
+from .core import (
+    ChecklistItem,
+    ChecklistRecord,
+    available_map_filters,
+    build_ticket_url,
+    export_pdf,
+    get_default_map_xlsx_path,
+    load_map_items_for_filter,
+    sample_items_from_pool,
+    ticket_desc_sort_key,
+)
 
 APP_NAME = "Collaudo Suite - Checklist"
 ORG_NAME = "CollaudoTools"
@@ -126,7 +135,10 @@ class MapFiltersWorker(QObject):
         self.path = path
 
     def run(self) -> None:
-        options = available_map_filters(self.path if self.path.exists() else None)
+        try:
+            options = available_map_filters(self.path if self.path.exists() else None)
+        except Exception:
+            options = available_map_filters(None)
         self.finished.emit(options)
 
 
@@ -316,7 +328,7 @@ class ChecklistWindow(QMainWindow):
         self.table.setMouseTracking(True)
         self.table.viewport().setMouseTracking(True)
         self.table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.SelectedClicked | QAbstractItemView.EditKeyPressed)
-        self.table.setStyleSheet(CHECKLIST_TABLE_QSS)
+        self.setStyleSheet(CHECKLIST_TABLE_QSS)
 
         header = self.table.horizontalHeader()
         header.setMinimumSectionSize(36)
@@ -352,19 +364,31 @@ class ChecklistWindow(QMainWindow):
     def _set_dirty(self, dirty: bool) -> None:
         self._dirty = dirty
 
+    @staticmethod
+    def _safe_int(value: object, default: int) -> int:
+        try:
+            return int(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return default
+
     def _apply_map_filter_options(self, options: list[str]) -> None:
         current = self.map_filter_combo.currentText().strip() or "Tutti"
         self.map_filter_combo.blockSignals(True)
-        self.map_filter_combo.clear()
-        self.map_filter_combo.addItems(options)
-        self.map_filter_combo.setCurrentText(current)
-        self.map_filter_combo.blockSignals(False)
+        try:
+            self.map_filter_combo.clear()
+            self.map_filter_combo.addItems(options)
+            self.map_filter_combo.setCurrentText(current)
+        finally:
+            self.map_filter_combo.blockSignals(False)
+        old_completer = getattr(self, "_map_filter_completer", None)
         completer = QCompleter(options, self.map_filter_combo)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
         self._map_filter_completer = completer
         self.map_filter_combo.setCompleter(completer)
+        if old_completer is not None:
+            old_completer.deleteLater()
 
     def _refresh_map_filter_options(self, path: Path | None = None, *, async_load: bool = False) -> None:
         if path is None or not path.exists():
@@ -380,7 +404,7 @@ class ChecklistWindow(QMainWindow):
         if self._filter_thread is not None and self._filter_thread.isRunning():
             return
         worker = MapFiltersWorker(path)
-        thread = QThread(self)
+        thread = QThread()
         worker.moveToThread(thread)
         worker.finished.connect(self._on_map_filters_loaded)
         worker.finished.connect(thread.quit)
@@ -404,9 +428,9 @@ class ChecklistWindow(QMainWindow):
     def _load_settings(self) -> None:
         # Mantiene solo le preferenze di estrazione.
         # L'intestazione deve essere sempre pulita a ogni nuovo avvio.
-        self.map_count_spin.setValue(int(self.settings.value("map_count", 3)))
+        self.map_count_spin.setValue(self._safe_int(self.settings.value("map_count", 3), 3))
         self.map_filter_combo.setCurrentText(str(self.settings.value("map_filter", "Tutti")))
-        saved_period = int(self.settings.value("map_period_months", 12))
+        saved_period = self._safe_int(self.settings.value("map_period_months", 12), 12)
         period_index = self.map_period_combo.findData(saved_period)
         self.map_period_combo.setCurrentIndex(period_index if period_index >= 0 else self.map_period_combo.findData(12))
         self.map_file_edit.setText(str(self.settings.value("map_file_path", "")))
@@ -572,7 +596,7 @@ class ChecklistWindow(QMainWindow):
             return
         self.preview_btn.setEnabled(False)
         self.summary_label.setText("Caricamento e filtro del file MAP in corso...")
-        thread = QThread(self)
+        thread = QThread()
         worker = MapLoadWorker(
             path,
             map_filter,
@@ -844,97 +868,99 @@ class ChecklistWindow(QMainWindow):
             for r in (other_records + records)
         ]
         self.table.blockSignals(True)
-        section = self._section_rows(kind)
-        if section is None:
+        try:
+            section = self._section_rows(kind)
+            if section is None:
+                if not items:
+                    return
+                insert_at = self.table.rowCount()
+                group_order = ("MAP", "ANALYZER")
+                kind_position = group_order.index(kind)
+                for candidate_kind in group_order[kind_position + 1:]:
+                    found = self._section_rows(candidate_kind)
+                    if found:
+                        insert_at = found[0]
+                        break
+                self.table.insertRow(insert_at)
+                self.table.setSpan(insert_at, 0, 1, self.table.columnCount())
+                self.table.setItem(insert_at, 0, self._section_item(self._section_title(kind), len(items)))
+                section = (insert_at, insert_at + 1)
+            start, end = section
+            old_data_count = end - start - 1
+            new_data_count = len(items)
+            for row in range(start + old_data_count, start + new_data_count, -1):
+                self.table.removeRow(row)
+            for _ in range(new_data_count - old_data_count):
+                self.table.insertRow(end)
             if not items:
-                self.table.blockSignals(False)
-                return
-            insert_at = self.table.rowCount()
-            group_order = ("MAP", "ANALYZER")
-            kind_position = group_order.index(kind)
-            for candidate_kind in group_order[kind_position + 1:]:
-                found = self._section_rows(candidate_kind)
-                if found:
-                    insert_at = found[0]
-                    break
-            self.table.insertRow(insert_at)
-            self.table.setSpan(insert_at, 0, 1, self.table.columnCount())
-            self.table.setItem(insert_at, 0, self._section_item(self._section_title(kind), len(items)))
-            section = (insert_at, insert_at + 1)
-        start, end = section
-        old_data_count = end - start - 1
-        new_data_count = len(items)
-        for row in range(start + old_data_count, start + new_data_count, -1):
-            self.table.removeRow(row)
-        for _ in range(new_data_count - old_data_count):
-            self.table.insertRow(end)
-        if not items:
-            self.table.removeRow(start)
-        else:
-            self.table.item(start, 0).setText(f"{self._section_title(kind)} ({len(items)})")
-            sorted_pairs = list(enumerate(ordered_records))
-            sorted_pairs.sort(key=lambda pair: ticket_desc_sort_key(pair[1].ticket_number), reverse=True)
-            for offset, (index, record) in enumerate(sorted_pairs, start=1):
-                self._write_data_row(start + offset, items[index], 0, record)
-        self._refresh_table_mapping()
-        self.table.blockSignals(False)
+                self.table.removeRow(start)
+            else:
+                self.table.item(start, 0).setText(f"{self._section_title(kind)} ({len(items)})")
+                sorted_pairs = list(enumerate(ordered_records))
+                sorted_pairs.sort(key=lambda pair: ticket_desc_sort_key(pair[1].ticket_number), reverse=True)
+                for offset, (index, record) in enumerate(sorted_pairs, start=1):
+                    self._write_data_row(start + offset, items[index], 0, record)
+            self._refresh_table_mapping()
+        finally:
+            self.table.blockSignals(False)
         self.table.resizeRowsToContents()
         self._fit_table_columns()
         self._update_checklist_summary()
 
     def _populate_table(self, items: list[ChecklistItem]) -> None:
         self.table.blockSignals(True)
-        self.table.clearSpans()
-        self.table_row_to_item_index = []
+        try:
+            self.table.clearSpans()
+            self.table_row_to_item_index = []
 
-        groups = [
-            ("MAP", "SEGNALAZIONI MAP"),
-            ("ANALYZER", "CONTROLLI IMPORTATI DA ANALYZER"),
-        ]
-        grouped_indices: list[tuple[str, str, list[int]]] = []
-        for kind, title in groups:
-            indices = [idx for idx, item in enumerate(items) if item.kind == kind]
-            # Visualizza prima i ticket piu recenti. L'ordinamento viene applicato
-            # alla sola vista: gli indici continuano a puntare agli elementi originali,
-            # quindi esiti e note restano associati alla riga corretta.
-            indices.sort(key=lambda idx: ticket_desc_sort_key(items[idx].ticket_number), reverse=True)
-            if indices:
-                grouped_indices.append((kind, title, indices))
+            groups = [
+                ("MAP", "SEGNALAZIONI MAP"),
+                ("ANALYZER", "CONTROLLI IMPORTATI DA ANALYZER"),
+            ]
+            grouped_indices: list[tuple[str, str, list[int]]] = []
+            for kind, title in groups:
+                indices = [idx for idx, item in enumerate(items) if item.kind == kind]
+                # Visualizza prima i ticket piu recenti. L'ordinamento viene applicato
+                # alla sola vista: gli indici continuano a puntare agli elementi originali,
+                # quindi esiti e note restano associati alla riga corretta.
+                indices.sort(key=lambda idx: ticket_desc_sort_key(items[idx].ticket_number), reverse=True)
+                if indices:
+                    grouped_indices.append((kind, title, indices))
 
-        total_rows = sum(len(indices) + 1 for _, _, indices in grouped_indices)
-        self.table.setRowCount(total_rows)
+            total_rows = sum(len(indices) + 1 for _, _, indices in grouped_indices)
+            self.table.setRowCount(total_rows)
 
-        row = 0
-        display_number = 1
-        for kind, title, indices in grouped_indices:
-            self._add_section_row(row, title, len(indices))
-            row += 1
-            for item_index in indices:
-                item = items[item_index]
-                self.table_row_to_item_index.append(item_index)
-                self.table.setItem(row, COL_N, self._readonly_item(str(display_number), Qt.AlignCenter))
-                self.table.setItem(row, COL_KIND, self._readonly_item(item.kind, Qt.AlignCenter))
-                ticket_cell = self._readonly_item(item.ticket_number, Qt.AlignCenter)
-                ticket_url = item.ticket_url.strip() or build_ticket_url(item.ticket_number)
-                if ticket_url:
-                    font = ticket_cell.font()
-                    font.setUnderline(True)
-                    ticket_cell.setFont(font)
-                    ticket_cell.setForeground(QColor("#0563c1"))
-                    ticket_cell.setToolTip("Clic per aprire il ticket")
-                    ticket_cell.setData(Qt.UserRole + 1, ticket_url)
-                self.table.setItem(row, COL_TICKET, ticket_cell)
-                self.table.setItem(row, COL_TEXT, self._readonly_item(item.text))
-                self.table.setItem(row, COL_PASS, self._check_item())
-                self.table.setItem(row, COL_NOPASS, self._check_item())
-                note_item = QTableWidgetItem("")
-                note_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
-                self.table.setItem(row, COL_NOTE, note_item)
-                self._apply_row_background(row, item.kind)
+            row = 0
+            display_number = 1
+            for _kind, title, indices in grouped_indices:
+                self._add_section_row(row, title, len(indices))
                 row += 1
-                display_number += 1
-
-        self.table.blockSignals(False)
+                for item_index in indices:
+                    item = items[item_index]
+                    self.table_row_to_item_index.append(item_index)
+                    self.table.setItem(row, COL_N, self._readonly_item(str(display_number), Qt.AlignCenter))
+                    self.table.setItem(row, COL_KIND, self._readonly_item(item.kind, Qt.AlignCenter))
+                    ticket_cell = self._readonly_item(item.ticket_number, Qt.AlignCenter)
+                    ticket_url = item.ticket_url.strip() or build_ticket_url(item.ticket_number)
+                    if ticket_url:
+                        font = ticket_cell.font()
+                        font.setUnderline(True)
+                        ticket_cell.setFont(font)
+                        ticket_cell.setForeground(QColor("#0563c1"))
+                        ticket_cell.setToolTip("Clic per aprire il ticket")
+                        ticket_cell.setData(Qt.UserRole + 1, ticket_url)
+                    self.table.setItem(row, COL_TICKET, ticket_cell)
+                    self.table.setItem(row, COL_TEXT, self._readonly_item(item.text))
+                    self.table.setItem(row, COL_PASS, self._check_item())
+                    self.table.setItem(row, COL_NOPASS, self._check_item())
+                    note_item = QTableWidgetItem("")
+                    note_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
+                    self.table.setItem(row, COL_NOTE, note_item)
+                    self._apply_row_background(row, item.kind)
+                    row += 1
+                    display_number += 1
+        finally:
+            self.table.blockSignals(False)
         self.table.resizeRowsToContents()
         self._fit_table_columns()
         self._update_checklist_summary()
@@ -943,20 +969,22 @@ class ChecklistWindow(QMainWindow):
         self.current_items = [ChecklistItem(record.text, record.source, record.kind, ticket_number=record.ticket_number, ticket_url=record.ticket_url) for record in records]
         self._populate_table(self.current_items)
         self.table.blockSignals(True)
-        for row, item_index in enumerate(self.table_row_to_item_index):
-            if item_index is None:
-                continue
-            record = records[item_index]
-            if record.result == "Pass":
-                self._set_result_cell(row, COL_PASS, True)
-                self._set_result_cell(row, COL_NOPASS, False)
-            elif record.result == "No pass":
-                self._set_result_cell(row, COL_PASS, False)
-                self._set_result_cell(row, COL_NOPASS, True)
-            note_item = self.table.item(row, COL_NOTE)
-            if note_item is not None:
-                note_item.setText(record.note)
-        self.table.blockSignals(False)
+        try:
+            for row, item_index in enumerate(self.table_row_to_item_index):
+                if item_index is None:
+                    continue
+                record = records[item_index]
+                if record.result == "Pass":
+                    self._set_result_cell(row, COL_PASS, True)
+                    self._set_result_cell(row, COL_NOPASS, False)
+                elif record.result == "No pass":
+                    self._set_result_cell(row, COL_PASS, False)
+                    self._set_result_cell(row, COL_NOPASS, True)
+                note_item = self.table.item(row, COL_NOTE)
+                if note_item is not None:
+                    note_item.setText(record.note)
+        finally:
+            self.table.blockSignals(False)
         self.table.resizeRowsToContents()
         self._fit_table_columns()
         self._update_checklist_summary()
@@ -1013,11 +1041,11 @@ class ChecklistWindow(QMainWindow):
             self.splitter.setSizes([350, max(650, total - 350)])
         self._fit_table_columns()
 
-    def showEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def showEvent(self, event) -> None:
         super().showEvent(event)
         QTimer.singleShot(0, self.refresh_layout)
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._fit_table_columns()
 
@@ -1059,10 +1087,12 @@ class ChecklistWindow(QMainWindow):
         other_col = COL_NOPASS if column == COL_PASS else COL_PASS
 
         self.table.blockSignals(True)
-        self._set_result_cell(row, column, not currently_checked)
-        if not currently_checked:
-            self._set_result_cell(row, other_col, False)
-        self.table.blockSignals(False)
+        try:
+            self._set_result_cell(row, column, not currently_checked)
+            if not currently_checked:
+                self._set_result_cell(row, other_col, False)
+        finally:
+            self.table.blockSignals(False)
         self._set_dirty(True)
         self._update_checklist_summary()
 
@@ -1117,7 +1147,15 @@ class ChecklistWindow(QMainWindow):
                     "La riga selezionata non contiene un numero ticket valido.",
                 )
             return False
-        if not QDesktopServices.openUrl(QUrl(url)):
+        qurl = QUrl(url)
+        if qurl.scheme().lower() not in {"http", "https"}:
+            QMessageBox.warning(
+                self,
+                "Ticket MAP",
+                f"Collegamento non consentito per motivi di sicurezza:\n{url}",
+            )
+            return False
+        if not QDesktopServices.openUrl(qurl):
             QMessageBox.critical(self, "Ticket MAP", f"Impossibile aprire il collegamento:\n{url}")
             return False
         return True
@@ -1210,7 +1248,7 @@ class ChecklistWindow(QMainWindow):
             return
         # I dati della tabella si leggono qui (thread GUI); il worker riceve solo copie.
         worker = PdfExportWorker(self._collect_records(), target, dict(self._header_info()))
-        thread = QThread(self)
+        thread = QThread()
         worker.moveToThread(thread)
         # Slot legati a self (thread GUI): Qt usa una connessione accodata, mai lambda nel thread worker.
         worker.finished.connect(self._on_pdf_export_finished)
@@ -1334,7 +1372,7 @@ class ChecklistWindow(QMainWindow):
             print(f"Errore autosalvataggio in uscita: {exc}", file=sys.stderr)
             return None
 
-    def closeEvent(self, event) -> None:  # noqa: N802 - Qt override
+    def closeEvent(self, event) -> None:
         self.autosave_on_exit()
         self._save_settings()
         self.wait_for_background_tasks()

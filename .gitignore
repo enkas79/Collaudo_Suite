@@ -4,8 +4,11 @@ __pycache__/
 build/
 dist/
 *.spec
-.idea/workspace.xml
+.idea/
 output/
 tmp/
 .ruff_cache/
 .pytest_cache/
+models/**/*.onnx
+packaging/windows/*.exe
+packaging/windows/*.sha256

@@ -1,11 +1,26 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pandas as pd
+from openpyxl.styles import Alignment
 
 from .excel_utils import force_extension
 from .models import AnalysisReport
+
+_ILLEGAL_XML_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_WRAP_TOP_ALIGNMENT = Alignment(wrap_text=True, vertical="top")
+
+
+def _clean_xml_text(value: object) -> object:
+    if isinstance(value, str):
+        return _ILLEGAL_XML_CHARS_RE.sub("", value)
+    return value
+
+
+def _clean_rows_for_xml(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    return [{k: _clean_xml_text(v) for k, v in row.items()} for row in rows]
 
 
 def extension_from_filter(selected_filter: str) -> str:
@@ -47,9 +62,9 @@ def export_report(report: AnalysisReport, path: str, selected_filter: str) -> li
 
 
 def _export_xlsx(report: AnalysisReport, path: str) -> list[str]:
-    summary_df = pd.DataFrame(report.summary)
-    detail_df = pd.DataFrame(report.detail)
-    metadata_df = pd.DataFrame(_metadata_rows(report))
+    summary_df = pd.DataFrame(_clean_rows_for_xml(report.summary))
+    detail_df = pd.DataFrame(_clean_rows_for_xml(report.detail))
+    metadata_df = pd.DataFrame(_clean_rows_for_xml(_metadata_rows(report)))
 
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         if not summary_df.empty:
@@ -59,9 +74,15 @@ def _export_xlsx(report: AnalysisReport, path: str) -> list[str]:
         if not detail_df.empty:
             detail_df.to_excel(writer, sheet_name="Dettaglio", index=False)
         metadata_df.to_excel(writer, sheet_name="Metadati", index=False)
-
+        if report.memory_rows:
+            pd.DataFrame(_clean_rows_for_xml(report.memory_rows)).to_excel(writer, sheet_name="Memoria", index=False)
+        if report.concept_rows:
+            pd.DataFrame(_clean_rows_for_xml(report.concept_rows)).to_excel(writer, sheet_name="Concetti", index=False)
+        if report.screening_rows:
+            pd.DataFrame(_clean_rows_for_xml(report.screening_rows)).to_excel(writer, sheet_name="Da riesaminare", index=False)
         for sheet in writer.book.worksheets:
             sheet.freeze_panes = "A2"
+            sheet.auto_filter.ref = sheet.dimensions
             for col_cells in sheet.columns:
                 max_len = 0
                 col_letter = col_cells[0].column_letter
@@ -69,14 +90,15 @@ def _export_xlsx(report: AnalysisReport, path: str) -> list[str]:
                     max_len = max(max_len, len(str(cell.value or "")))
                 sheet.column_dimensions[col_letter].width = min(max(max_len + 2, 12), 70)
                 for cell in col_cells:
-                    cell.alignment = cell.alignment.copy(wrap_text=True, vertical="top")
+                    cell.alignment = _WRAP_TOP_ALIGNMENT
     return [path]
 
 
 def _export_csv(report: AnalysisReport, path: str) -> list[str]:
     base = Path(path)
     saved: list[str] = []
-    pd.DataFrame(report.summary).to_csv(base, index=False, encoding="utf-8-sig")
+    summary_rows = report.summary if report.summary else [{"MESSAGGIO": "Nessun risultato"}]
+    pd.DataFrame(summary_rows).to_csv(base, index=False, encoding="utf-8-sig")
     saved.append(str(base))
 
     if report.detail:
@@ -84,6 +106,19 @@ def _export_csv(report: AnalysisReport, path: str) -> list[str]:
         pd.DataFrame(report.detail).to_csv(detail_path, index=False, encoding="utf-8-sig")
         saved.append(str(detail_path))
 
+    if report.memory_rows:
+        memory_path = base.with_name(base.stem + "_memoria.csv")
+        pd.DataFrame(report.memory_rows).to_csv(memory_path, index=False, encoding="utf-8-sig")
+        saved.append(str(memory_path))
+
+    if report.concept_rows:
+        concept_path = base.with_name(base.stem + "_concetti.csv")
+        pd.DataFrame(report.concept_rows).to_csv(concept_path, index=False, encoding="utf-8-sig")
+        saved.append(str(concept_path))
+    if report.screening_rows:
+        review_path = base.with_name(base.stem + "_da_riesaminare.csv")
+        pd.DataFrame(report.screening_rows).to_csv(review_path, index=False, encoding="utf-8-sig")
+        saved.append(str(review_path))
     metadata_path = base.with_name(base.stem + "_metadati.csv")
     pd.DataFrame(_metadata_rows(report)).to_csv(metadata_path, index=False, encoding="utf-8-sig")
     saved.append(str(metadata_path))
@@ -95,32 +130,42 @@ def _export_txt(report: AnalysisReport, path: str) -> list[str]:
         handle.write("REPORT ANALISI\n")
         handle.write("=" * 80 + "\n\n")
         handle.write("METADATI\n")
-        for key, value in report.metadata.items():
-            handle.write(f"- {key}: {value}\n")
+        handle.writelines(f"- {key}: {value}\n" for key, value in report.metadata.items())
         if report.warnings:
             handle.write("\nAVVISI\n")
-            for warning in report.warnings:
-                handle.write(f"- {warning}\n")
+            handle.writelines(f"- {warning}\n" for warning in report.warnings)
         if report.errors:
             handle.write("\nERRORI\n")
-            for error in report.errors:
-                handle.write(f"- {error}\n")
+            handle.writelines(f"- {error}\n" for error in report.errors)
 
         handle.write("\nSINTESI\n")
         handle.write("-" * 80 + "\n")
         if not report.summary:
             handle.write("Nessun risultato.\n")
         for row in report.summary:
-            for key, value in row.items():
-                handle.write(f"{key}: {value}\n")
+            handle.writelines(f"{key}: {value}\n" for key, value in row.items())
             handle.write("-" * 80 + "\n")
 
         if report.detail:
             handle.write("\nDETTAGLIO\n")
             handle.write("-" * 80 + "\n")
             for row in report.detail:
-                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()))
-                handle.write("\n")
+                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
+        if report.memory_rows:
+            handle.write("\nMEMORIA ASSOCIAZIONI\n")
+            handle.write("-" * 80 + "\n")
+            for row in report.memory_rows:
+                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
+        if report.concept_rows:
+            handle.write("\nCONCETTI\n")
+            handle.write("-" * 80 + "\n")
+            for row in report.concept_rows:
+                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
+        if report.screening_rows:
+            handle.write("\nDA RIESAMINARE (priorita proposte)\n")
+            handle.write("-" * 80 + "\n")
+            for row in report.screening_rows:
+                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
     return [path]
 
 
@@ -135,20 +180,37 @@ def _export_docx(report: AnalysisReport, path: str) -> list[str]:
 
     doc.add_heading("Metadati", level=1)
     for key, value in report.metadata.items():
-        doc.add_paragraph(f"{key}: {value}")
+        doc.add_paragraph(str(_clean_xml_text(f"{key}: {value}")))
 
     if report.warnings:
         doc.add_heading("Avvisi", level=1)
         for warning in report.warnings:
-            doc.add_paragraph(warning, style="List Bullet")
+            doc.add_paragraph(str(_clean_xml_text(warning)), style="List Bullet")
+
+    if report.errors:
+        doc.add_heading("Errori", level=1)
+        for error in report.errors:
+            doc.add_paragraph(str(_clean_xml_text(error)), style="List Bullet")
 
     doc.add_heading("Sintesi", level=1)
-    _add_table(doc, report.summary)
+    _add_table(doc, _clean_rows_for_xml(report.summary))
 
     if report.detail:
         doc.add_heading("Dettaglio", level=1)
-        _add_table(doc, report.detail)
+        _add_table(doc, _clean_rows_for_xml(report.detail))
 
+    if report.memory_rows:
+        doc.add_heading("Memoria associazioni", level=1)
+        _add_table(doc, _clean_rows_for_xml(report.memory_rows))
+
+    if report.concept_rows:
+        doc.add_heading("Concetti", level=1)
+        _add_table(doc, _clean_rows_for_xml(report.concept_rows))
+
+    if report.screening_rows:
+        doc.add_heading("Da riesaminare (priorita proposte)", level=1)
+        for row in _clean_rows_for_xml(report.screening_rows):
+            doc.add_paragraph(" | ".join(f"{k}: {v}" for k, v in row.items()))
     doc.save(path)
     return [path]
 
@@ -161,8 +223,8 @@ def _add_table(doc, rows: list[dict[str, object]]) -> None:
     table = doc.add_table(rows=1, cols=len(columns))
     table.style = "Table Grid"
     for idx, column in enumerate(columns):
-        table.rows[0].cells[idx].text = str(column)
+        table.rows[0].cells[idx].text = str(_clean_xml_text(str(column)))
     for row in rows:
         cells = table.add_row().cells
         for idx, column in enumerate(columns):
-            cells[idx].text = str(row.get(column, ""))
+            cells[idx].text = str(_clean_xml_text(str(row.get(column, ""))))

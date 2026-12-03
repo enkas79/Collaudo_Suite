@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import json
+from collections.abc import Callable
 from datetime import datetime
 from statistics import mean
-from typing import Callable
 
 from .data_loader import ExcelDataLoader
 from .excel_utils import cell_to_indices, col_to_index, index_to_col
@@ -85,12 +87,15 @@ class ExcelAnalyzer:
 
         if not params.files:
             raise ValueError("Seleziona almeno un file Excel.")
+        if params.algorithm not in {"semantico", "combinato", "fuzzy", "jaccard"}:
+            raise ValueError("Motore di analisi non riconosciuto.")
         if not (0 <= params.threshold <= 100):
             raise ValueError("La soglia deve essere compresa tra 0 e 100.")
         if params.min_occurrences < 1:
             raise ValueError("Min occorrenze deve essere almeno 1.")
 
-        normalizer = TextNormalizer(stemming=params.stemming)
+        normalizer = TextNormalizer(stemming=params.stemming if params.algorithm != "semantico" else False,
+                                    use_nltk=params.algorithm != "semantico")
         if normalizer.warning:
             self._warn(normalizer.warning)
 
@@ -115,9 +120,189 @@ class ExcelAnalyzer:
         self.warnings.extend(loader_warnings)
         self._check_stop()
 
+        self._concepts = {}
+        self._concept_names = {}
+        self._concept_suggestions = {}
+        self._decisions = {}
+        self._group_assignments = {}
+        if params.algorithm == "semantico":
+            from .memory import AssociationMemory
+            from .semantic import (
+                MODEL_ID,
+                LocalEncoder,
+                TechnicalDictionary,
+                default_model_dir,
+            )
+            if len(records) > 20000:
+                raise ValueError("Modalita semantica: massimo 20.000 righe per analisi.")
+            dictionary = TechnicalDictionary(params.dictionary_path)
+            memory_enabled = bool(params.use_memory and not params.keyword.strip())
+            metadata.update(embedding_model=MODEL_ID, dictionary=str(dictionary.path),
+                            dictionary_sha256=dictionary.sha256, dictionary_active_rules=len(dictionary.aliases),
+                            dictionary_total_rows=dictionary.total_rows, dictionary_inactive_rows=dictionary.inactive_rows,
+                            model_directory=params.model_dir or default_model_dir(),
+                            semantic_weights="80% cosine / 20% fuzzy", semantic_threads=2,
+                            memory_enabled=memory_enabled, memory_scope="descrizioni originali; coppie e concetti validati, case/whitespace",
+                            pair_count_basis="descrizioni originali distinte (case/whitespace)")
+            self.log(f"Dizionario: {dictionary.path} | {len(dictionary.aliases)} regole attive, {dictionary.inactive_rows} inattive.\n")
+            if memory_enabled:
+                memory = AssociationMemory(params.memory_path or None)
+                from .memory import key
+                self._decisions = memory.load()
+                saved_concepts = memory.concepts()
+                self._concept_names = {i: c['name'] for i,c in saved_concepts.items()}
+                self._concepts = {key(t): i for i,c in saved_concepts.items() for t in c['members']}
+                metadata.update(concepts_count=len(saved_concepts), concept_members_count=len(self._concepts),
+                    concepts_sha256=hashlib.sha256(json.dumps(saved_concepts, ensure_ascii=False, sort_keys=True).encode()).hexdigest())
+                snapshot = json.dumps(sorted((a,b,d) for (a,b),d in self._decisions.items()), ensure_ascii=False)
+                metadata.update(memory_path=str(memory.path),
+                                memory_snapshot_sha256=hashlib.sha256(snapshot.encode('utf-8')).hexdigest(),
+                                memory_confirmed=sum(v == 1 for v in self._decisions.values()),
+                                memory_rejected=sum(v == -1 for v in self._decisions.values()))
+                self.log(f"Memoria: {metadata['memory_confirmed']} confermate, {metadata['memory_rejected']} rifiutate.\n")
+            if records:
+                self.status("Caricamento modello semantico CPU...")
+                encoder = LocalEncoder(params.model_dir)
+                metadata.update(tokenizer_sha256=encoder.tokenizer_sha256,
+                                model_sha256=getattr(encoder, 'model_sha256', 'test/non disponibile'))
+                self._semantic_texts = [dictionary.normalize(r.original_text) for r in records]
+                metadata["dictionary_rows_changed"] = sum(
+                    t != dictionary.clean(r.original_text) for r, t in zip(records, self._semantic_texts, strict=True)
+                )
+                self.log(f"Dizionario: {metadata['dictionary_rows_changed']} righe modificate dalla normalizzazione tecnica.\n")
+                self.status("Calcolo embedding...")
+                self._semantic_keyword = dictionary.normalize(params.keyword)
+                self._semantic_vectors = encoder.encode(self._semantic_texts + ([self._semantic_keyword] if params.keyword.strip() else []),
+                                                         self._check_stop, lambda n: self.progress(35 + min(25, int(n / max(len(records), 1) * 25))))
+                if self._concepts and not params.keyword.strip():
+                    self._suggest_concepts(encoder, dictionary, records, params.threshold)
+                del encoder
         if params.keyword.strip():
-            return self._run_keyword(params, records, metadata)
-        return self._run_clustering(params, records, metadata)
+            report = self._run_keyword(params, records, metadata)
+        else:
+            report = self._run_clustering(params, records, metadata)
+        from .memory import key
+        report.review_rows = [
+            {"group": self._group_assignments.get(i), "text": r.original_text,
+             "file": r.file_name, "sheet": r.sheet, "cell": r.cell,
+             "concept": self._concept_names.get(self._concepts.get(key(r.original_text)), ''),
+             "suggestion": self._concept_suggestions.get(key(r.original_text), '')}
+            for i, r in enumerate(records)
+        ]
+        if params.algorithm == "semantico" and not params.keyword.strip() and params.use_memory:
+            self._record_memory_outcomes(report, records)
+        if self._concepts:
+            # Detect any named concept split by technical guards or legacy decisions.
+            groups_by_concept = {}
+            for i,r in enumerate(records):
+                cid = self._concepts.get(key(r.original_text))
+                if cid is not None:
+                    groups_by_concept.setdefault(cid,set()).add(self._group_assignments.get(i))
+            split_ids = [cid for cid, groups in groups_by_concept.items() if len(groups) > 1]
+            report.metadata['concepts_split'] = len(split_ids)
+            for cid in split_ids:
+                report.warnings.append(f"Concetto '{self._concept_names[cid]}' non interamente raggruppato: verificare vincoli tecnici, memoria e minimo occorrenze.")
+            report.metadata['concept_suggestions_count'] = len(self._concept_suggestions)
+            report.concept_rows = [{"CONCETTO VALIDATO": row['concept'], "CONCETTO SUGGERITO": row['suggestion'], "DESCRIZIONE": row['text'], "FILE": row['file'], "FOGLIO": row['sheet'], "CELLA": row['cell'], "GRUPPO": row['group'] or 'N/D'} for row in report.review_rows if row['concept'] or row['suggestion']]
+        self._classify_results(params, report, records)
+        return report
+
+    def _suggest_concepts(self, encoder, dictionary, records, threshold):
+        """Compare unknown phrases against saved exemplars; never auto-approve."""
+        from .memory import key, pair
+        from .semantic import compatible, score
+        exemplars = sorted(self._concepts)
+        normalized = [dictionary.normalize(t) for t in exemplars]
+        vec = encoder.encode(normalized, self._check_stop, lambda n: None)
+        by_concept = {}
+        for j,t in enumerate(exemplars):
+            by_concept.setdefault(self._concepts[t], []).append(j)
+        seen = set()
+        for i,r in enumerate(records):
+            self._check_stop()
+            k = key(r.original_text)
+            if k in self._concepts or k in seen: continue
+            seen.add(k)
+            cosine = vec @ self._semantic_vectors[i]
+            best = None
+            for cid, js in by_concept.items():
+                # Any explicit rejection or technical conflict rules out this concept.
+                if any(self._decisions.get(pair(k, exemplars[j])) == -1 or
+                       not compatible(k, exemplars[j]) or
+                       not compatible(self._semantic_texts[i], normalized[j]) for j in js): continue
+                value = max(score(self._semantic_texts[i], normalized[j], cosine[j]) for j in js)
+                if value >= threshold and (best is None or value > best[0]): best = (value,cid)
+            if best: self._concept_suggestions[k] = f'{self._concept_names[best[1]]} ({best[0]:.1f}/100)'
+
+    def _classify_results(self, params, report, records):
+        from .classification import LEVELS, ClassificationRules
+        from .memory import key
+        rules = ClassificationRules(params.classification_path)
+        report.metadata.update(classification_rules=str(rules.path), classification_sha256=rules.sha256,
+                               priority_method="regole di screening; non valutazione del rischio")
+        hits = {(r["PERCORSO_FILE"], r["FOGLIO"], r["CELLA"]) for r in report.detail} if params.keyword.strip() else None
+        classifications = {}
+        groups = {}
+        # Use full paths to disambiguate equal basenames from different folders.
+        for i, r in enumerate(records):
+            self._check_stop()
+            source = (r.file_path, r.sheet, r.cell)
+            if hits is not None and source not in hits:
+                continue
+            norm = self._semantic_texts[i] if params.algorithm == "semantico" else r.original_text
+            info = rules.classify(r.original_text, norm)
+            classifications[source] = info
+            group = self._group_assignments.get(i)
+            if group is not None:
+                groups.setdefault(group, []).append(info)
+            if info["PRIORITA PROPOSTA"] != LEVELS[0] or (hits is None and group is None):
+                report.screening_rows.append({"FILE":r.file_name, "PERCORSO_FILE":r.file_path, "FOGLIO":r.sheet, "CELLA":r.cell,
+                    "TESTO_ORIGINALE":r.original_text, "DATA":r.date_iso or "N/D", "CODICI_TECNICI": ", ".join(sorted(r.technical_codes)), **info,
+                    "GRUPPO": group if group is not None else ("Risultato keyword" if hits is not None else "Non raggruppata"),
+                    "CONCETTO VALIDATO": self._concept_names.get(self._concepts.get(key(r.original_text)), ''),
+                    "CONCETTO SUGGERITO": self._concept_suggestions.get(key(r.original_text), '')})
+        for row in report.detail:
+            row.update(classifications.get((row["PERCORSO_FILE"], row["FOGLIO"], row["CELLA"]), {}))
+        for row in report.summary:
+            if hits is not None:
+                row.update(classifications.get((row["PERCORSO_FILE"], row["FOGLIO"], row["CELLA"]), {}))
+            else:
+                row.update(rules.aggregate(groups.get(row["ID_GRUPPO"], [])))
+        report.screening_rows.sort(key=lambda r: (-LEVELS.index(r["PRIORITA PROPOSTA"]), r["FILE"], r["FOGLIO"], r["CELLA"]))
+        report.metadata.update(screening_rows=len(report.screening_rows),
+            screening_priority_rows=sum(r["PRIORITA PROPOSTA"] == "Prioritaria" for r in report.screening_rows))
+        self.log(f"Da riesaminare: {len(report.screening_rows)} righe, {report.metadata['screening_priority_rows']} prioritarie proposte.\n")
+
+    def _record_memory_outcomes(self, report, records):
+        from .memory import key
+        from .semantic import compatible
+        indexes = {key(r.original_text): i for i, r in enumerate(records)}
+        for (a, b), decision in sorted(self._decisions.items()):
+            if a not in indexes or b not in indexes:
+                continue
+            i, j = indexes[a], indexes[b]
+            group_a, group_b = self._group_assignments.get(i), self._group_assignments.get(j)
+            together = group_a is not None and group_a == group_b
+            if decision == -1:
+                outcome = "Separati" if not together else "CONFLITTO"
+            elif together:
+                outcome = "Stesso gruppo"
+            elif not compatible(a,b) or not compatible(self._semantic_texts[i], self._semantic_texts[j]):
+                outcome = "Non uniti: incompatibilita tecnica"
+            else:
+                outcome = "Non uniti: coerenza gruppo o minimo occorrenze"
+            report.memory_rows.append({"DESCRIZIONE A": a, "DESCRIZIONE B": b,
+                                       "DECISIONE": "Confermata" if decision == 1 else "Rifiutata",
+                                       "GRUPPO A": group_a or "N/D", "GRUPPO B": group_b or "N/D",
+                                       "ESITO": outcome})
+        unresolved = sum(r["DECISIONE"] == "Confermata" and r["ESITO"] != "Stesso gruppo" for r in report.memory_rows)
+        report.metadata.update(memory_pairs_found=len(report.memory_rows), memory_confirmed_not_grouped=unresolved,
+                               memory_confirmed_grouped=sum(r["ESITO"] == "Stesso gruppo" for r in report.memory_rows),
+                               memory_rejections_respected=sum(r["ESITO"] == "Separati" for r in report.memory_rows))
+        if unresolved:
+            message = f"{unresolved} associazioni confermate non compaiono nello stesso gruppo: controllare il foglio Memoria (vincoli tecnici, coerenza del gruppo o minimo occorrenze)."
+            report.warnings.append(message)
+            self.log("AVVISO: " + message + "\n")
 
     @staticmethod
     def _build_metadata(params: AnalysisParams, target_col_idx: int, date_col_idx: int, start_row_idx: int) -> dict[str, object]:
@@ -151,12 +336,27 @@ class ExcelAnalyzer:
         hits: list[dict[str, object]] = []
         total = max(len(records), 1)
 
+        max_logged_hits = 200
         for idx, record in enumerate(records):
             self._check_stop()
-            score = partial_score(record.original_text.upper(), keyword)
+            if params.algorithm == "semantico":
+                from .semantic import compatible
+                from .semantic import score as semantic_score
+                score = (
+                    semantic_score(
+                        self._semantic_texts[idx],
+                        self._semantic_keyword,
+                        self._semantic_vectors[idx] @ self._semantic_vectors[-1],
+                    )
+                    if compatible(record.original_text, params.keyword)
+                    else -1.0
+                )
+            else:
+                score = partial_score(record.original_text.upper(), keyword)
             if score >= params.keyword_threshold:
                 row = {
                     "FILE": record.file_name,
+                    "PERCORSO_FILE": record.file_path,
                     "FOGLIO": record.sheet,
                     "RIGA": record.excel_row,
                     "CELLA": record.cell,
@@ -166,11 +366,18 @@ class ExcelAnalyzer:
                     "CODICI_TECNICI": ", ".join(sorted(record.technical_codes)),
                 }
                 hits.append(row)
-                self.log(f"{record.file_name} | {record.sheet} | {record.cell}: {record.original_text}\n")
+                if len(hits) <= max_logged_hits:
+                    self.log(f"{record.file_name} | {record.sheet} | {record.cell}: {record.original_text}\n")
 
             if idx % 50 == 0 or idx == total - 1:
-                self.progress(35 + int((idx + 1) / total * 60))
+                self.progress(
+                    (60 + int((idx + 1) / total * 35))
+                    if params.algorithm == "semantico"
+                    else (35 + int((idx + 1) / total * 60))
+                )
 
+        if len(hits) > max_logged_hits:
+            self.log(f"... altre {len(hits) - max_logged_hits} corrispondenze omesse dal log testuale (presenti nel report).\n")
         self.progress(100)
         self.status("Completato.")
         if not hits:
@@ -178,7 +385,7 @@ class ExcelAnalyzer:
         return AnalysisReport(
             mode="with_keywords",
             summary=hits,
-            detail=hits.copy(),
+            detail=[dict(r) for r in hits],
             metadata={**metadata, "records_read": len(records), "hits": len(hits)},
             warnings=self.warnings.copy(),
             errors=self.errors.copy(),
@@ -186,6 +393,7 @@ class ExcelAnalyzer:
 
     def _run_clustering(self, params: AnalysisParams, records: list[RowRecord], metadata: dict[str, object]) -> AnalysisReport:
         total_records = len(records)
+        eligible_files = len({r.file_path for r in records})
         self.log(f"Confronto righe utili: {total_records}\n")
 
         if total_records < params.min_occurrences:
@@ -199,56 +407,64 @@ class ExcelAnalyzer:
                 errors=self.errors.copy(),
             )
 
-        pair_total = count_candidate_pairs(records, params.exhaustive_limit, params.max_bucket_size)
-        if pair_total is None:
-            self.log("Dataset grande: uso confronto per bucket, non confronto completo n^2.\n")
+        if params.algorithm == "semantico":
+            from .semantic import cluster
+            self.status("Raggruppamento semantico...")
+            refined_groups, compared, accepted = cluster(self._semantic_texts, self._semantic_vectors,
+                params.threshold, params.min_occurrences, self._check_stop,
+                lambda n: self.progress(60 + int(n / total_records * 35)),
+                decisions=self._decisions, originals=[r.original_text for r in records], concepts=self._concepts)
         else:
-            self.log(f"Coppie candidate stimate: {pair_total}\n")
+            pair_total = count_candidate_pairs(records, params.exhaustive_limit, params.max_bucket_size)
+            if pair_total is None:
+                self.log("Dataset grande: uso confronto per bucket, non confronto completo n^2.\n")
+            else:
+                self.log(f"Coppie candidate stimate: {pair_total}\n")
 
-        uf = UnionFind(total_records)
-        compared = 0
-        accepted = 0
+            uf = UnionFind(total_records)
+            compared = 0
+            accepted = 0
 
-        self.status("Confronto similarita...")
-        for i, j in candidate_pairs(records, params.exhaustive_limit, params.max_bucket_size):
-            self._check_stop()
-            r1 = records[i]
-            r2 = records[j]
-            if not compatible_for_comparison(r1.tokens, r2.tokens, r1.normalized_text, r2.normalized_text):
-                continue
+            self.status("Confronto similarita...")
+            for i, j in candidate_pairs(records, params.exhaustive_limit, params.max_bucket_size):
+                self._check_stop()
+                r1 = records[i]
+                r2 = records[j]
+                if not compatible_for_comparison(r1.tokens, r2.tokens, r1.normalized_text, r2.normalized_text):
+                    continue
 
-            score = calculate_similarity(
-                r1.normalized_text,
-                r2.normalized_text,
-                r1.tokens,
-                r2.tokens,
-                params.algorithm,
-            )
-            compared += 1
-            if score >= params.threshold:
-                uf.union(i, j)
-                accepted += 1
+                score = calculate_similarity(
+                    r1.normalized_text,
+                    r2.normalized_text,
+                    r1.tokens,
+                    r2.tokens,
+                    params.algorithm,
+                )
+                compared += 1
+                if score >= params.threshold:
+                    uf.union(i, j)
+                    accepted += 1
 
-            if compared % 500 == 0:
-                if pair_total:
-                    self.progress(35 + min(55, int(compared / pair_total * 55)))
-                else:
-                    # Unknown total: move slowly but keep GUI alive.
-                    self.progress(min(90, 35 + compared // 5000))
-                self.status(f"Confrontate {compared} coppie, accettate {accepted}")
+                if compared % 500 == 0:
+                    if pair_total:
+                        self.progress(35 + min(55, int(compared / pair_total * 55)))
+                    else:
+                        # Unknown total: move slowly but keep GUI alive.
+                        self.progress(min(90, 35 + compared // 5000))
+                    self.status(f"Confrontate {compared} coppie, accettate {accepted}")
 
-        self.status("Costruzione gruppi...")
-        raw_groups = [idxs for idxs in uf.groups().values() if len(idxs) >= params.min_occurrences]
-        refined_groups: list[tuple[int, list[tuple[int, float]]]] = []
-        for indexes in raw_groups:
-            self._check_stop()
-            representative_index = self._choose_medoid(indexes, records, params.algorithm)
-            coherent_members = self._filter_coherent_members(
-                indexes, records, representative_index, params.algorithm, params.threshold
-            )
-            if len(coherent_members) >= params.min_occurrences:
-                refined_groups.append((representative_index, coherent_members))
-        refined_groups.sort(key=lambda item: len(item[1]), reverse=True)
+            self.status("Costruzione gruppi...")
+            raw_groups = [idxs for idxs in uf.groups().values() if len(idxs) >= params.min_occurrences]
+            refined_groups: list[tuple[int, list[tuple[int, float]]]] = []
+            for indexes in raw_groups:
+                self._check_stop()
+                representative_index = self._choose_medoid(indexes, records, params.algorithm)
+                coherent_members = self._filter_coherent_members(
+                    indexes, records, representative_index, params.algorithm, params.threshold
+                )
+                if len(coherent_members) >= params.min_occurrences:
+                    refined_groups.append((representative_index, coherent_members))
+            refined_groups.sort(key=lambda item: len(item[1]), reverse=True)
 
         summary: list[dict[str, object]] = []
         detail: list[dict[str, object]] = []
@@ -258,36 +474,54 @@ class ExcelAnalyzer:
             group_records = [records[idx] for idx, _ in coherent_members]
             representative = records[representative_index]
             latest_date = self._latest_date(group_records)
-            file_count = len({r.file_name for r in group_records})
+            file_count = len({r.file_path for r in group_records})
             sheet_count = len({r.sheet for r in group_records})
             technical_codes = ", ".join(sorted({code for r in group_records for code in r.technical_codes}))
 
+            from .memory import key
+            known_ids = {self._concepts[key(r.original_text)] for r in group_records if key(r.original_text) in self._concepts}
+            concept_id = next(iter(known_ids)) if len(known_ids) == 1 else None
+            concept_name = self._concept_names.get(concept_id, '')
             scores_vs_rep: list[float] = []
             for idx, score in coherent_members:
+                self._group_assignments[idx] = group_number
                 record = records[idx]
                 scores_vs_rep.append(score)
                 detail.append(
                     {
                         "ID_GRUPPO": group_number,
                         "FILE": record.file_name,
+                        "PERCORSO_FILE": record.file_path,
                         "FOGLIO": record.sheet,
                         "RIGA": record.excel_row,
                         "CELLA": record.cell,
                         "TESTO_ORIGINALE": record.original_text,
-                        "TESTO_NORMALIZZATO": record.normalized_text,
+                        "TESTO_NORMALIZZATO": self._semantic_texts[idx] if params.algorithm == "semantico" else record.normalized_text,
                         "DATA": record.date_iso or "N/D",
                         "SCORE_VS_RAPPRESENTANTE": round(score, 1),
                         "CODICI_TECNICI": ", ".join(sorted(record.technical_codes)),
                     }
                 )
+                if params.algorithm == "semantico":
+                    from .memory import pair
+                    from .semantic import score as semantic_score
+                    raw_score = semantic_score(self._semantic_texts[representative_index], self._semantic_texts[idx],
+                                               self._semantic_vectors[representative_index] @ self._semantic_vectors[idx])
+                    detail[-1]["SCORE_ALGORITMO_VS_RAPPRESENTANTE"] = round(raw_score, 1)
+                    detail[-1]["ASSOCIAZIONE_VS_RAPPRESENTANTE"] = "Confermata" if self._decisions.get(pair(representative.original_text, record.original_text)) == 1 or (concept_id is not None and self._concepts.get(key(representative.original_text)) == concept_id == self._concepts.get(key(record.original_text))) else "Automatica"
+                    detail[-1]["CONCETTO VALIDATO"] = self._concept_names.get(self._concepts.get(key(record.original_text)), '')
+                    detail[-1]["CONCETTO SUGGERITO"] = self._concept_suggestions.get(key(record.original_text), '')
 
             row = {
                 "ID_GRUPPO": group_number,
-                "CONCETTO PRINCIPALE DEL GRUPPO": representative.original_text,
-                "CONCETTO BREVE": short_label(representative.original_text),
+                "CONCETTO PRINCIPALE DEL GRUPPO": concept_name or representative.original_text,
+                "CONCETTO BREVE": short_label(concept_name or representative.original_text),
+                "CONCETTO VALIDATO": concept_name,
+                "RAPPRESENTANTE ORIGINALE": representative.original_text,
                 "NUMERO DI OCCORRENZE": len(coherent_members),
                 "DATA PIU RECENTE": latest_date or "N/D",
                 "FILE COINVOLTI": file_count,
+                "INCIDENZA FILE (%)": round(100 * file_count / eligible_files, 1) if eligible_files else 0,
                 "FOGLI COINVOLTI": sheet_count,
                 "SCORE MEDIO VS RAPPRESENTANTE": round(mean(scores_vs_rep), 1) if scores_vs_rep else 0,
                 "CODICI_TECNICI": technical_codes,
@@ -311,6 +545,9 @@ class ExcelAnalyzer:
             metadata={
                 **metadata,
                 "records_read": total_records,
+                "eligible_files": eligible_files,
+                "rows_grouped": len(detail),
+                "rows_not_grouped": total_records - len(detail),
                 "pairs_compared": compared,
                 "pairs_accepted": accepted,
                 "groups": len(summary),

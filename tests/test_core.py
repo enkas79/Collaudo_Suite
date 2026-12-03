@@ -1,24 +1,33 @@
 import tempfile
-from datetime import date, datetime
 import unittest
+from datetime import date, datetime
 from pathlib import Path
 
 from openpyxl import Workbook
 
 from collaudo_suite.analyzer.analysis import ExcelAnalyzer
-from collaudo_suite.analyzer.excel_utils import cell_to_indices, col_to_index, index_to_col
+from collaudo_suite.analyzer.excel_utils import (
+    cell_to_indices,
+    col_to_index,
+    index_to_col,
+)
 from collaudo_suite.analyzer.models import AnalysisParams
 from collaudo_suite.analyzer.similarity import UnionFind, calculate_similarity
 from collaudo_suite.analyzer.text_utils import TextNormalizer
 from collaudo_suite.checklist.core import (
-    get_default_map_xlsx_path,
-    load_map_items_for_filter,
-    ticket_desc_sort_key,
-    map_period_bounds,
     _map_filter_matches,
     _map_status_is_rejected,
+    get_default_map_xlsx_path,
+    load_map_items_for_filter,
+    map_period_bounds,
+    ticket_desc_sort_key,
 )
-from collaudo_suite.control_exchange import ExternalControl, export_controls_json, export_controls_xlsx, import_controls
+from collaudo_suite.control_exchange import (
+    ExternalControl,
+    export_controls_json,
+    export_controls_xlsx,
+    import_controls,
+)
 
 
 class ExcelUtilsTests(unittest.TestCase):
@@ -140,6 +149,7 @@ class AnalyzerEndToEndTests(unittest.TestCase):
             report = ExcelAnalyzer().run(
                 AnalysisParams(
                     files=[str(path)],
+                    algorithm="combinato",
                     threshold=45,
                     min_occurrences=2,
                     start_cell="B14",
@@ -152,9 +162,6 @@ class AnalyzerEndToEndTests(unittest.TestCase):
         self.assertTrue(report.summary)
         self.assertGreaterEqual(report.summary[0]["NUMERO DI OCCORRENZE"], 2)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 class MapTicketLinkTests(unittest.TestCase):
     def test_reads_ticket_hyperlink(self):
@@ -412,6 +419,7 @@ class AnalyzerCohesionAndLoaderTests(unittest.TestCase):
             report = ExcelAnalyzer().run(
                 AnalysisParams(
                     files=[str(path)],
+                    algorithm="combinato",
                     threshold=45,
                     min_occurrences=2,
                     start_cell="B2",
@@ -451,6 +459,7 @@ class AnalyzerCohesionAndLoaderTests(unittest.TestCase):
             report = ExcelAnalyzer().run(
                 AnalysisParams(
                     files=[str(path)],
+                    algorithm="combinato",
                     keyword="valvola",
                     keyword_threshold=60,
                     period_months=0,
@@ -468,6 +477,7 @@ class AnalyzerCohesionAndLoaderTests(unittest.TestCase):
             report_no_date = ExcelAnalyzer().run(
                 AnalysisParams(
                     files=[str(path)],
+                    algorithm="combinato",
                     keyword="valvola",
                     keyword_threshold=60,
                     period_months=0,
@@ -480,4 +490,150 @@ class AnalyzerCohesionAndLoaderTests(unittest.TestCase):
             )
             self.assertEqual(len(report_no_date.summary), 3)
             self.assertTrue(any("Colonna data Z assente" in w for w in report_no_date.warnings))
+
+
+class OptimizationRegressionTests(unittest.TestCase):
+    def test_sparse_map_xlsx_keeps_hyperlinks_and_dates_aligned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sparse_map.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "data"  # case-insensitive sheet matching
+            sheet["A1"] = "Commercial code"
+            sheet["B1"] = "Sottotitolo"
+            sheet["C1"] = "Title"
+            sheet["D1"] = "Ticket Status"
+            sheet["E1"] = "Ticket"
+            sheet["F1"] = "Last Modify"
+            # Leave rows 2..4 completely untouched so Excel XML omits them
+            sheet["A5"] = "-GENYA-"
+            sheet["B5"] = "Sottotitolo ignorato"
+            sheet["C5"] = "- Verificare serraggio viti"
+            sheet["D5"] = "Approvato"
+            sheet["E5"] = "555"
+            sheet["E5"].hyperlink = "https://example.invalid/t/555"
+            sheet["F5"] = datetime(2026, 7, 10)
+
+            sheet["A6"] = "-GENYA-"
+            sheet["B6"] = "Altro"
+            sheet["C6"] = "Controllo link insicuro"
+            sheet["D6"] = "Approvato"
+            sheet["E6"] = "556"
+            sheet["E6"].hyperlink = "javascript:alert(1)"
+            sheet["F6"] = datetime(2026, 7, 11)
+            workbook.save(path)
+
+            items = load_map_items_for_filter(
+                path,
+                "-GENYA-",
+                reference_date=date(2026, 7, 24),
+                months_back=1,
+            )
+
+        self.assertEqual([item.ticket_number for item in items], ["555", "556"])
+        by_ticket = {item.ticket_number: item for item in items}
+        self.assertEqual(by_ticket["555"].text, "Verificare serraggio viti")
+        self.assertEqual(by_ticket["555"].ticket_url, "https://example.invalid/t/555")
+        # Unsafe javascript: hyperlink stripped -> falls back to safe JARVIS URL
+        self.assertEqual(by_ticket["556"].ticket_url, "https://jarvis.breton.it/UI/#/ticketing/ticket/Ticket_556")
+
+    def test_loader_keeps_rows_when_date_column_missing_even_with_active_period_and_parses_excel_serials(self):
+        from datetime import timedelta
+
+        today = date.today()
+        excel_serial_today = (today - date(1899, 12, 30)).days
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "serial_dates.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Punti Aperti"
+            sheet.append(["ColA", "Anomalia", "DataSeriale"])
+            sheet.append(["1", "Sensore velocità mandrino", excel_serial_today])
+            sheet.append(["2", "Sensore velocità mandrino anomalo", (today - timedelta(days=2) - date(1899, 12, 30)).days])
+            workbook.save(path)
+
+            # 1) Numeric Excel serials parsed as real dates (not 1970 nanoseconds)
+            report_serial = ExcelAnalyzer().run(
+                AnalysisParams(
+                    files=[str(path)],
+                    algorithm="combinato",
+                    threshold=45,
+                    min_occurrences=2,
+                    period_months=1,
+                    start_cell="B2",
+                    target_col="B",
+                    date_col="C",
+                    sheet_name="Punti Aperti",
+                    stemming=False,
+                )
+            )
+            self.assertEqual(len(report_serial.detail), 2)
+            self.assertIn(today.isoformat(), {r["DATA"] for r in report_serial.detail})
+
+            # 2) Missing date_col Z with period_months=12 still analyzes rows without date
+            report_missing_date = ExcelAnalyzer().run(
+                AnalysisParams(
+                    files=[str(path)],
+                    algorithm="combinato",
+                    threshold=45,
+                    min_occurrences=2,
+                    period_months=12,
+                    start_cell="B2",
+                    target_col="B",
+                    date_col="Z",
+                    sheet_name="Punti Aperti",
+                    stemming=False,
+                )
+            )
+            self.assertEqual(len(report_missing_date.detail), 2)
+
+    def test_italian_accents_semantic_guards_and_cluster_seeding(self):
+        import numpy as np
+
+        from collaudo_suite.analyzer.excel_utils import force_extension
+        from collaudo_suite.analyzer.semantic import cluster, compatible
+
+        norm = TextNormalizer(stemming=False, use_nltk=False).normalize("Velocità più bassa già segnalata")
+        self.assertIn("velocità", norm.tokens)
+        self.assertNotIn("più", norm.tokens)
+        self.assertNotIn("già", norm.tokens)
+
+        self.assertFalse(compatible("Scheda collaudo strumenti elettrici", "Scheda collaudo strumenti meccanici"))
+        self.assertTrue(compatible("Allarme con override > 10,5", "Allarme con override > 10.5"))
+
+        # Confirmed pair (0, 1) conflicts on alarm numbers -> must NOT trap item 0 from clustering with item 2
+        texts = ["allarme 1001 pompa", "allarme 2002 pompa", "allarme 1001 pompa bis"]
+        vectors = np.array(
+            [
+                [1.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+            ],
+            dtype=np.float32,
+        )
+        decisions = {("allarme 1001 pompa", "allarme 2002 pompa"): 1}
+        groups, _, _ = cluster(texts, vectors, threshold=75, minimum=2, decisions=decisions, originals=texts)
+        self.assertEqual(len(groups), 1)
+        member_indices = sorted(idx for idx, _ in groups[0][1])
+        self.assertEqual(member_indices, [0, 2])
+
+        self.assertTrue(force_extension("report.2026.01", ".xlsx").endswith("report.2026.01.xlsx"))
+
+    def test_cp1252_csv_import_and_illegal_xml_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            csv_path = Path(tmp) / "legacy_cp1252.csv"
+            csv_path.write_bytes("CONTROLLO;MACCHINA\r\nVerificare velocità mandrino;GENYA\r\n".encode("cp1252"))
+            loaded = import_controls(csv_path)
+            self.assertEqual(len(loaded), 1)
+            self.assertEqual(loaded[0].control, "Verificare velocità mandrino")
+
+            dirty = [ExternalControl(control="Controllo\x00 sporco\x07 XML", machine="GENYA")]
+            xlsx_path = export_controls_xlsx(dirty, Path(tmp) / "clean.xlsx")
+            reloaded = import_controls(xlsx_path)
+            self.assertEqual(reloaded[0].control, "Controllo sporco XML")
+
+
+if __name__ == "__main__":
+    unittest.main()
 

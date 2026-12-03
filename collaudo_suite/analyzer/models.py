@@ -8,19 +8,24 @@ from typing import Any
 class AnalysisParams:
     files: list[str]
     keyword: str = ""
-    threshold: int = 70
-    min_occurrences: int = 3
+    threshold: int = 75
+    min_occurrences: int = 2
     start_cell: str = "B14"
     target_col: str = "B"
     date_col: str = "E"
     sheet_name: str = "Punti Aperti"
     analyze_all_sheets: bool = False
-    stemming: bool = True
-    algorithm: str = "combinato"  # fuzzy | jaccard | combinato
+    stemming: bool = False
+    algorithm: str = "semantico"  # semantico | combinato (compatibilita legacy)
     keyword_threshold: int = 70
     period_months: int = 12
     exhaustive_limit: int = 1800
     max_bucket_size: int = 900
+    model_dir: str = ""
+    dictionary_path: str = ""
+    memory_path: str = ""
+    use_memory: bool = True
+    classification_path: str = ""
 
 
 @dataclass(slots=True)
@@ -47,7 +52,11 @@ class AnalysisReport:
     metadata: dict[str, Any] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    review_rows: list[dict[str, Any]] = field(default_factory=list)
+    memory_rows: list[dict[str, Any]] = field(default_factory=list)
+    concept_rows: list[dict[str, Any]] = field(default_factory=list)
+    screening_rows: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def has_results(self) -> bool:
-        return bool(self.summary or self.detail)
+        return bool(self.summary or self.detail or self.screening_rows)

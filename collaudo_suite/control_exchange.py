@@ -3,9 +3,9 @@ from __future__ import annotations
 import csv
 import json
 import re
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Iterable, Sequence
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -81,12 +81,19 @@ def _field_for_header(header: object) -> str | None:
     return None
 
 
+_ILLEGAL_XML_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _clean_xlsx_text(value: str) -> str:
+    return _ILLEGAL_XML_RE.sub("", value)
+
+
 def _to_int(value: object, default: int = 1) -> int:
     try:
         if value is None or str(value).strip() == "":
             return default
         return max(1, int(float(str(value).replace(",", "."))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -134,28 +141,31 @@ def export_controls_xlsx(controls: Sequence[ExternalControl], path: str | Path) 
 
     for control in controls:
         sheet.append([
-            control.control,
-            control.original,
-            control.machine,
-            control.category,
-            control.ticket,
+            _clean_xlsx_text(control.control),
+            _clean_xlsx_text(control.original),
+            _clean_xlsx_text(control.machine),
+            _clean_xlsx_text(control.category),
+            _clean_xlsx_text(control.ticket),
             control.occurrences,
-            control.latest_date,
-            control.source,
+            _clean_xlsx_text(control.latest_date),
+            _clean_xlsx_text(control.source),
         ])
 
     header_fill = PatternFill("solid", fgColor="D9EAF7")
+    header_font = Font(bold=True)
+    header_align = Alignment(horizontal="center", vertical="center", wrap_text=True)
     for cell in sheet[1]:
-        cell.font = Font(bold=True)
+        cell.font = header_font
         cell.fill = header_fill
-        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.alignment = header_align
 
     widths = [60, 60, 20, 24, 18, 14, 20, 24]
     for idx, width in enumerate(widths, start=1):
         sheet.column_dimensions[get_column_letter(idx)].width = width
+    body_align = Alignment(vertical="top", wrap_text=True)
     for row in sheet.iter_rows(min_row=2):
         for cell in row:
-            cell.alignment = Alignment(vertical="top", wrap_text=True)
+            cell.alignment = body_align
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = sheet.dimensions
 
@@ -199,6 +209,8 @@ def import_controls(path: str | Path) -> list[ExternalControl]:
 def _import_xlsx(path: Path) -> list[ExternalControl]:
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
+        if not workbook.sheetnames:
+            return []
         sheet = workbook["Controlli"] if "Controlli" in workbook.sheetnames else workbook[workbook.sheetnames[0]]
         rows = list(sheet.iter_rows(values_only=True))
     finally:
@@ -207,14 +219,24 @@ def _import_xlsx(path: Path) -> list[ExternalControl]:
 
 
 def _import_csv(path: Path) -> list[ExternalControl]:
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        sample = handle.read(4096)
-        handle.seek(0)
+    raw_bytes = path.read_bytes()
+    text: str | None = None
+    for encoding in ("utf-8-sig", "cp1252", "latin-1"):
         try:
-            dialect = csv.Sniffer().sniff(sample, delimiters=";,\t")
-            rows = list(csv.reader(handle, dialect))
-        except csv.Error:
-            rows = list(csv.reader(handle, delimiter=";"))
+            text = raw_bytes.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        text = raw_bytes.decode("utf-8", errors="replace")
+
+    sample = text[:4096]
+    lines = text.splitlines()
+    try:
+        dialect = csv.Sniffer().sniff(sample, delimiters=";,\t")
+        rows = list(csv.reader(lines, dialect))
+    except csv.Error:
+        rows = list(csv.reader(lines, delimiter=";"))
     return _controls_from_rows(rows)
 
 

@@ -3,7 +3,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-
 _COLUMN_RE = re.compile(r"^[A-Z]+$")
 _CELL_RE = re.compile(r"^([A-Z]+)([1-9][0-9]*)$")
 _ROW_RE = re.compile(r"^[1-9][0-9]*$")
@@ -57,11 +56,17 @@ def cell_to_indices(cell_str: str) -> tuple[int, int]:
     return row_idx, col_idx
 
 
+_KNOWN_EXTENSIONS = {".xlsx", ".xlsm", ".xls", ".csv", ".txt", ".docx", ".json", ".pdf"}
+
+
 def force_extension(path: str, extension: str) -> str:
     """Return path with the requested extension. Extension must include the dot."""
     if not extension.startswith("."):
         raise ValueError("L'estensione deve iniziare con un punto.")
     p = Path(path)
-    if p.suffix.lower() != extension.lower():
-        p = p.with_suffix(extension)
-    return str(p)
+    suffix = p.suffix.lower()
+    if suffix == extension.lower():
+        return str(p)
+    if suffix in _KNOWN_EXTENSIONS:
+        return str(p.with_suffix(extension))
+    return f"{path}{extension}"

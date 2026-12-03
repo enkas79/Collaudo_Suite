@@ -25,6 +25,7 @@ class SuiteHelpDialog(QDialog):
         self.tabs = QTabWidget()
         self.tabs.addTab(self._page(self._workflow_html()), "Processo completo")
         self.tabs.addTab(self._page(self._analyzer_html()), "Analyzer")
+        self.tabs.addTab(self._page(self._memory_html()), "Memoria e priorità")
         self.tabs.addTab(self._page(self._controls_html()), "Controlli")
         self.tabs.addTab(self._page(self._checklist_html()), "Checklist")
         self.tabs.addTab(self._page(self._save_output_html()), "Salvataggio e PDF")
@@ -72,8 +73,8 @@ class SuiteHelpDialog(QDialog):
         <h2>Flusso consigliato</h2>
         <ol>
           <li><span class="step">Apri Analyzer</span> e carica uno o più file Excel contenenti anomalie, segnalazioni o punti aperti.</li>
-          <li>Configura il foglio, le colonne e il periodo storico, quindi avvia l'analisi.</li>
-          <li>Esamina i gruppi trovati e trasforma le anomalie rilevanti in controlli tecnici verificabili.</li>
+          <li>Configura il foglio e le colonne in Strumenti &gt; Origine dati e foglio Excel. Imposta il periodo storico nella schermata Analyzer e avvia l'analisi.</li>
+          <li>Esamina i gruppi e la scheda Da riesaminare; valida le associazioni e trasforma le anomalie rilevanti in controlli tecnici verificabili.</li>
           <li>Seleziona i controlli validi e usa <b>Invia alla Checklist</b>, oppure esportali in Excel per un uso successivo.</li>
           <li><span class="step">Apri Checklist</span>, compila l'intestazione e configura l'eventuale estrazione MAP.</li>
           <li>Genera l'anteprima: il programma unisce i controlli MAP e quelli importati da Analyzer. I MAP sono filtrati prima per codice commerciale e periodo, poi campionati casualmente.</li>
@@ -90,47 +91,92 @@ class SuiteHelpDialog(QDialog):
         <div class="ok"><b>Obiettivo:</b> trasformare le anomalie ricorrenti in verifiche preventive tracciabili durante i collaudi successivi.</div>
 
         <h2>Orientarsi nell'applicazione</h2>
-        <p>Dalla scheda Home si apre Analyzer o Checklist. Il menu <b>File</b> ripropone i comandi principali; <b>Strumenti &gt; Info file interni</b> mostra i dati delle risorse locali; <b>Aiuto &gt; Guida</b> apre questo manuale. F1 apre la guida. Le icone della barra superiore mostrano il nome del comando al passaggio del mouse.</p>
+        <p>Dalla scheda Home si apre Analyzer o Checklist. Il menu <b>File</b> ripropone i comandi principali; <b>Strumenti &gt; Info file MAP</b> mostra i dati delle risorse locali; <b>Strumenti &gt; Origine dati e foglio Excel</b> configura le sorgenti Analyzer; <b>Strumenti &gt; Regole classificazione e priorita</b> seleziona le regole JSON. <b>Aiuto &gt; Guida</b> apre questo manuale. F1 apre la guida. Le icone della barra superiore mostrano il nome del comando al passaggio del mouse.</p>
         """)
 
     @classmethod
     def _analyzer_html(cls) -> str:
         return cls._base("""
-        <h1>Uso dell'Analyzer anomalie</h1>
-        <h2>Procedura rapida</h2>
-        <ol>
-          <li>Premi <b>Seleziona file Excel</b> e carica uno o più file <code>.xlsx</code>, <code>.xls</code> o <code>.xlsm</code>.</li>
-          <li>Indica la prima riga dati, la colonna del testo da analizzare, la colonna data e il nome del foglio. Sono accettati riferimenti come <code>14</code> o <code>B14</code> per la riga, e lettere di colonna come <code>B</code> ed <code>E</code>.</li>
-          <li>Lascia vuota la parola chiave per individuare gruppi ricorrenti; compilala per cercare un tema preciso.</li>
-          <li>Imposta soglie e numero minimo di occorrenze.</li>
-          <li>Premi <b>Avvia analisi</b> e controlla sintesi, dettaglio e grafico.</li>
-        </ol>
-
-        <h2>Significato delle opzioni</h2>
+        <h1>Analyzer: impostazione e analisi</h1>
+        <h2>1. Prima configurazione del motore ONNX</h2>
+        <p>Il motore <b>Semantico ONNX - consigliato</b> è predefinito ad ogni apertura. Utilizza MiniLM multilingue quantizzato su CPU, non un LLM generativo. I dati dei giornali non vengono inviati a servizi AI esterni.</p>
+        <p>Per avviare da sorgente, installa le dipendenze nell'ambiente Python 3.11 o superiore con <code>python -m pip install -r requirements.txt</code>. Avvia poi <code>python run_suite.py</code>.</p>
+        <p>Posiziona entrambi i file del modello nella cartella <code>models/MiniLM</code> accanto a run_suite.py. Nella versione installata, usa <code>%LOCALAPPDATA%/CollaudoSuite/models/MiniLM</code> oppure la cartella models/MiniLM accanto all'eseguibile. Il modello non è incluso nell'installer; il tokenizer è incluso nel pacchetto sorgente di questa release.</p>
+        <ul>
+          <li><code>model_quint8_avx2.onnx</code> (circa 118 MB)</li>
+          <li><code>tokenizer.json</code> (circa 9 MB)</li>
+        </ul>
+        <p>Repository ufficiale: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 su Hugging Face. I file e i collegamenti di download sono indicati in GUIDA_SEMANTICA.md. Usa <b>Rileva cartella modello</b> oppure <b>Scegli cartella modello</b> per impostare un percorso diverso. Il programma verifica i checksum SHA-256 prima dell'inferenza. Se manca un file o il checksum non coincide, risolvi l'errore senza disattivare la verifica.</p>
+        <div class="ok"><b>Dizionario automatico:</b> il CSV incluso Dizionario_tecnico.csv viene caricato senza configurazione. Il file contiene 156 associazioni (153 attive, 3 inattive al rilascio). Per un CSV condiviso, usa Scegli dizionario CSV e seleziona il file nella cartella SharePoint sincronizzata tramite OneDrive. Solo stati approvato e validato sono applicati.</div>
+        <h2>2. Impostazione origine dati e foglio Excel</h2>
+        <p>Apri <b>Strumenti &gt; Origine dati e foglio Excel</b>. Le impostazioni vengono memorizzate quando premi Salva impostazioni; Annulla ripristina i valori precedenti. Nella barra laterale compare un riepilogo della sorgente attiva.</p>
         <table>
-          <tr><th>Opzione</th><th>Cosa fa</th><th>Attenzione</th></tr>
-          <tr><td>Parola chiave</td><td>Ricerca mirata di un termine o codice, ad esempio <code>E32.0</code>, <code>DM30</code> o <code>pressostato</code>. Se vuota, si cercano gruppi ricorrenti senza tema predefinito.</td><td>Una parola generica produce molti falsi positivi; una parola troppo specifica puo nascondere varianti.</td></tr>
-          <tr><td>Soglia keyword</td><td>Somiglianza minima tra testo e parola chiave.</td><td>Alta = più precisione; bassa = più risultati e più rumore.</td></tr>
-          <tr><td>Soglia gruppi</td><td>Somiglianza minima per collegare due descrizioni nello stesso gruppo.</td><td>Alta separa troppo; bassa può unire problemi differenti.</td></tr>
-          <tr><td>Min. occ.</td><td>Numero minimo di righe necessario per mostrare un gruppo.</td><td>Valori alti nascondono anomalie rare ma importanti.</td></tr>
-          <tr><td>Riga start</td><td>Prima riga Excel da leggere. Accetta <code>14</code> oppure <code>B14</code>.</td><td>Una riga errata include intestazioni o esclude dati.</td></tr>
-          <tr><td>Col. analisi</td><td>Colonna contenente la descrizione dell'anomalia.</td><td>È il parametro più importante dell'importazione.</td></tr>
-          <tr><td>Col. data</td><td>Colonna usata per datare le occorrenze e applicare il periodo selezionato.</td><td>Verificare che la colonna contenga date leggibili.</td></tr>
-          <tr><td>Anomalie negli ultimi</td><td>Limita l'analisi agli ultimi 1, 3, 6 o 12 mesi di calendario rispetto a oggi. La finestra inizia dal primo giorno del mese iniziale e termina oggi: per esempio, il 2 ottobre, 6 mesi significa 1 maggio-2 ottobre.</td><td>Le righe senza una data valida o fuori finestra sono escluse. Verificare che la colonna data sia corretta.</td></tr>
-          <tr><td>Foglio / Tutti i fogli</td><td>Limita l'analisi a un foglio oppure legge l'intero file.</td><td>Tutti i fogli può mescolare dati non omogenei.</td></tr>
-          <tr><td>Algoritmo</td><td>Combinato è consigliato; Fuzzy è tollerante; Jaccard è più lessicale.</td><td>Confrontare periodi diversi usando sempre lo stesso algoritmo.</td></tr>
-          <tr><td>Limite n2 / Max bucket</td><td>Regolano il numero di confronti candidati e la dimensione dei gruppi candidati sui dataset grandi.</td><td>Aumentarli puo migliorare la copertura, ma richiede piu tempo e memoria.</td></tr>
+          <tr><th>Campo</th><th>Default</th><th>Significato</th></tr>
+          <tr><td>Riga start</td><td>14</td><td>Prima riga da leggere; accetta anche B14.</td></tr>
+          <tr><td>Col. analisi</td><td>B</td><td>Colonna della descrizione.</td></tr>
+          <tr><td>Col. data</td><td>E</td><td>Colonna data. Necessaria se il periodo è limitato.</td></tr>
+          <tr><td>Foglio Excel</td><td>Punti Aperti</td><td>Nome del foglio da leggere.</td></tr>
+          <tr><td>Tutti i fogli</td><td>No</td><td>Abilitalo solo se i fogli sono omogenei.</td></tr>
         </table>
+        <hr class="pagebreak" />
+        <h2>3. Esecuzione dell'analisi</h2>
+        <ol>
+          <li>Premi Seleziona file Excel e scegli uno o più giornali .xlsx, .xls o .xlsm.</li>
+          <li>Imposta Anomalie negli ultimi: 1, 3, 6, 12 mesi oppure Nessun limite. Con periodo limitato, si parte dal primo giorno del mese iniziale fino a oggi; le date mancanti, non valide o future sono escluse. Nessun limite disattiva il filtro temporale.</li>
+          <li>Lascia vuota la parola chiave per cercare gruppi ricorrenti; inseriscila per cercare un tema preciso.</li>
+          <li>Scegli il profilo e il minimo di occorrenze. I valori sono sempre modificabili.</li>
+          <li>Premi Avvia analisi. Stop chiede l'interruzione; attendi la conclusione prima di riavviare.</li>
+        </ol>
+        <table>
+          <tr><th>Profilo ONNX</th><th>Soglia keyword</th><th>Soglia gruppi</th><th>Min. occ.</th></tr>
+          <tr><td>Ampio</td><td>60</td><td>65</td><td>2</td></tr>
+          <tr><td>Bilanciato (iniziale)</td><td>70</td><td>75</td><td>2</td></tr>
+          <tr><td>Restrittivo</td><td>80</td><td>85</td><td>3</td></tr>
+        </table>
+        <p>Una soglia maggiore tende a ridurre i falsi raggruppamenti, ma può perdere associazioni valide. Il minimo di occorrenze riguarda le righe, non il numero di macchine. Il motore Classico (senza ONNX) è disponibile per confronto o quando manca il modello; usa soglie proprie, stemming, limite n2 e max bucket, ma non il dizionario né la memoria. Fuzzy e Jaccard non sono modalità indipendenti nell'interfaccia.</p>
+        <h2>4. Lettura ed esportazione</h2>
+        <p>Report testuale mostra avanzamento e sintesi; Grafico mostra i primi 20 gruppi per frequenza; Controlli per Checklist consente la revisione dei controlli. Consulta anche Memoria associazioni e Da riesaminare. Esporta report in Excel, CSV, TXT o Word. Excel conserva Sintesi, Dettaglio, Metadati e, se presenti, Memoria e Da riesaminare.</p>
+        <p>Nel report l'incidenza file (%) è il numero di file distinti del gruppo diviso per i file con almeno una riga ammissibile, non una percentuale di macchine necessariamente distinte. Il Dettaglio conserva il percorso, foglio, cella, testo originale e, in ONNX, testo normalizzato e punteggi. I Metadati registrano checksum e regole utilizzate; dictionary_rows_changed indica le righe effettivamente modificate dal dizionario.</p>
+        """)
 
-        <h2>Lettura dei risultati</h2>
-        <p>Il <b>Report testuale</b> contiene i messaggi di avanzamento e la sintesi dei gruppi. Il <b>Grafico</b> e disponibile dopo l'analisi. Nella scheda <b>Controlli per Checklist</b> ogni riga mostra anomalia originale, testo operativo proposto, occorrenze, data, macchina, categoria e ticket quando disponibili. Esporta il report per conservare i risultati. <b>Stop</b> chiede l'interruzione: attendere lo stato di completamento/interruzione prima di riavviare con parametri diversi.</p>
+    @classmethod
+    def _memory_html(cls) -> str:
+        return cls._base("""
+        <h1>Memoria, classificazione e priorità</h1>
+        <h2>1. Creare e gestire concetti validati</h2>
+        <p>La memoria ONNX conserva concetti nominati e decisioni a coppie. Non addestra la rete neurale; riconosce le descrizioni originali ignorando maiuscole e spazi.</p>
+        <ol>
+          <li>Esegui l'analisi e apri Memoria associazioni. Seleziona una o più descrizioni con Ctrl + clic (o Shift per intervalli), anche di gruppi diversi.</li>
+          <li>Premi Crea concetto e inserisci un nome tecnico univoco, ad esempio Tenuta circuito lubrificazione. Oppure usa Aggiungi a concetto esistente.</li>
+          <li>Apri Gestisci concetti per consultare i membri, rinominare, rimuovere descrizioni, eliminare o unire più concetti scegliendo il nome da conservare.</li>
+          <li>Riesegui l'analisi ONNX. Il nome validato identifica il gruppo; i testi originali restano nel dettaglio. Concetti distinti non vengono uniti automaticamente.</li>
+        </ol>
+        <p>La colonna Concetto suggerito propone il concetto più simile sopra soglia, anche se le descrizioni già memorizzate non sono nei giornali correnti. Il punteggio è una similarità, non una probabilità. Per memorizzare la nuova descrizione occorre confermarla tramite Aggiungi a concetto esistente.</p>
+        <p>Per una singola coppia, seleziona due righe e usa Conferma associazione oppure Separa / non associare; per annullare una decisione usa Revoca decisione selezionata. Le coppie preesistenti restano disponibili. Per separare due membri dello stesso concetto, rimuovi prima il membro da separare.</p>
+        <p>Le conferme superano la soglia ma non i vincoli tecnici o i rifiuti già registrati. Ogni descrizione può appartenere a un solo concetto. Il minimo di occorrenze continua a valere. Il foglio Concetti mostra nomi, suggerimenti, testi e fonti; il foglio Memoria riporta le decisioni a coppie. Le nuove decisioni non alterano report già prodotti.</p>
+        <p>Il database locale è <code>%LOCALAPPDATA%/CollaudoSuite/associations.sqlite3</code>. Esegui il backup a programma chiuso. L'aggiornamento mantiene le decisioni della 2.0. Disabilita Usa memoria associazioni validate per confrontare l'algoritmo senza memoria; ricerca keyword e motore classico non la utilizzano.</p>
+        <hr class="pagebreak" />
+        <h2>2. Classificazione e priorità proposte</h2>
+        <p>Le regole incluse riconoscono categorie (meccanica, geometria/metrologia, elettrica, software/CNC, impianti, lubrificazione, sicurezza, documentazione e visione/laser). Una descrizione può appartenere a più categorie. Le categorie sono proposte, non diagnosi di causa.</p>
+        <table>
+          <tr><th>Livello</th><th>Interpretazione</th></tr>
+          <tr><td>Prioritaria</td><td>Un pattern esplicito suggerisce un'anomalia da valutare tempestivamente (es. movimento non comandato, emergenza non funzionante).</td></tr>
+          <tr><td>Da verificare</td><td>Il testo contiene indicatori da esaminare, es. interblocchi, collisioni, override, allarmi numerici o STOP NC.</td></tr>
+          <tr><td>Non determinata</td><td>Nessuna regola di priorità attivata. Non equivale a rischio basso o assenza di pericolo.</td></tr>
+        </table>
+        <p>Ogni segnalazione è classificata separatamente; un gruppo eredita le categorie presenti e il livello proposto più alto. Le evidenze indicano i termini intercettati, non una prova di causa o gravità.</p>
+        <div class="warn"><b>Importante:</b> la classificazione è uno screening lessicale configurabile, non una valutazione del rischio. Può produrre falsi positivi e falsi negativi. Non sostituisce i controlli di sicurezza previsti, i criteri di collaudo né l'approvazione tecnica.</div>
+        <h2>3. Righe da riesaminare e regole personalizzate</h2>
+        <p>La scheda Da riesaminare include tutte le righe non raggruppate e tutte quelle con indicatori di attenzione. Filtra per Prioritarie, Da verificare o Non raggruppate. La ricerca keyword mostra solo le corrispondenze con indicatori. Leggi la descrizione e la fonte prima di decidere.</p>
+        <p>Le segnalazioni non raggruppate con priorità proposta diversa da Non determinata sono disponibili come controlli aggiuntivi, inizialmente deselezionati, in Controlli per Checklist. Selezionale solo dopo validazione. Le altre righe restano consultabili nel report e nella memoria.</p>
+        <p>Per modificare le categorie o i criteri di attenzione, crea una copia di <code>collaudo_suite/assets/Regole_classificazione.json</code> (schema 1). Modifica le espressioni regolari nelle sezioni categorie e priorita; i livelli ammessi sono Prioritaria e Da verificare. Apri Strumenti &gt; Regole classificazione e priorita, seleziona il JSON e salva. Il pulsante Usa regole incluse ripristina il default. Il file e il relativo checksum sono registrati nel report.</p>
         """)
 
     @classmethod
     def _controls_html(cls) -> str:
         return cls._base("""
         <h1>Creazione dei controlli per la Checklist</h1>
-        <p>Dopo l'analisi, il programma propone un testo di controllo per i gruppi selezionabili. Il testo e una bozza da validare, non una diagnosi automatica.</p>
+        <p>Dopo l'analisi, il programma propone un testo di controllo per i gruppi selezionabili e per le righe singole con indicatori di attenzione (inizialmente deselezionate). Il testo e una bozza da validare, non una diagnosi automatica.</p>
         <h2>Come procedere</h2>
         <ol>
           <li>Apri la scheda <b>Controlli per Checklist</b>.</li>
@@ -162,11 +208,11 @@ class SuiteHelpDialog(QDialog):
         <p>Compila <b>Collaudatore</b>, <b>Reparto</b>, <b>Data</b> e <b>Numero Commessa</b>. Il pulsante <b>Today</b> imposta la data odierna. L'intestazione di un nuovo lavoro parte vuota; usa <b>Apri lavoro</b> per riprendere una sessione salvata.</p>
 
 
-        <h2>3. Controlli MAP</h2>
+        <h2>2. Controlli MAP</h2>
         <ol>
           <li>Imposta il numero di segnalazioni da estrarre (predefinito 3); usa <b>0</b> per non aggiungere MAP.</li>
           <li>Scegli il filtro Commercial code: per esempio <b>NC300</b>, <b>GENYA</b>, <b>TRINITY</b>, <b>Tutti</b>, oppure digita una stringa personalizzata. La corrispondenza e per inclusione nel valore del codice commerciale: <code>300</code> trova, ad esempio, <code>NC30000068</code>. Non filtra per titolo o numero ticket.</li>
-          <li>Scegli il periodo di 1, 3, 6 o 12 mesi. Il riferimento e la <b>Data</b> del collaudo (non necessariamente oggi). Gli estremi sono inclusi: il limite iniziale si calcola a mesi di calendario e il giorno del collaudo e incluso. Le righe successive alla data di collaudo e le righe senza data valida sono escluse.</li>
+          <li>Scegli il periodo di 1, 3, 6 o 12 mesi oppure Nessun limite. Con periodo limitato, il riferimento e la <b>Data</b> del collaudo (non necessariamente oggi). Gli estremi sono inclusi: il limite iniziale si calcola a mesi di calendario e il giorno del collaudo e incluso. Le righe successive alla data di collaudo e le righe senza data valida sono escluse.</li>
           <li>Premi <b>Sfoglia...</b> e seleziona il riepilogativo Excel; se il percorso e vuoto viene usato il file MAP interno, se presente. Sono riconosciute intestazioni equivalenti a <code>Titolo</code>, <code>Commessa S Codice commerciale</code> e <code>Numero Ticket</code>, oltre a vari nomi per la data (ad esempio <code>Last Modify</code>, <code>Data ultima modifica</code>, <code>Created Date</code> o <code>Data ticket</code>).</li>
           <li>Le righe vengono filtrate per stato non escluso, titolo, data e codice commerciale; i duplicati vengono eliminati e il numero richiesto e campionato casualmente dal pool residuo. Ogni aggiornamento puo quindi restituire MAP diversi. Il riepilogo sopra la tabella riporta dimensione del pool, filtro, periodo, file usato ed eventuali avvisi.</li>
         </ol>
@@ -183,17 +229,22 @@ class SuiteHelpDialog(QDialog):
           <li>Apri il menu con i tre puntini in alto a destra, scegli <b>Esporta</b> e salva il risultato in formato Excel.</li>
           <li>Usa un nome descrittivo, ad esempio <code>MAP_NC300_2026-10-07.xlsx</code>, quindi seleziona il file nella sezione <b>File MAP riepilogativo</b> della Checklist.</li>
         </ol>
-        <p><b>Sequenza visuale JARVIS:</b></p>
+        <hr class="pagebreak" />
+        <h2>Sequenza visuale JARVIS</h2>
         <img src="jarvis_map_01.png" alt="JARVIS - ricerca documentale" />
         <img src="jarvis_map_02.png" alt="JARVIS - ticket ricevuti" />
+        <hr class="pagebreak" />
+        <h2>Sequenza visuale JARVIS - filtri ed esportazione</h2>
         <img src="jarvis_map_03.png" alt="JARVIS - filtri MAP" />
         <img src="jarvis_map_04.png" alt="JARVIS - esportazione Excel" />
+        <hr class="pagebreak" />
+        <h2>Verifica del file MAP</h2>
         <div class="warn"><b>Controllo del file:</b> il riepilogativo deve riportare almeno il codice commerciale, il titolo della segnalazione, il numero ticket, la data di modifica e lo stato. In Collaudo Suite il codice viene cercato nella colonna equivalente a <b>Commessa S - Codice commerciale</b>.</div>
 
-        <h2>4. Controlli Analyzer</h2>
+        <h2>3. Controlli Analyzer</h2>
         <p>Possono arrivare direttamente dal modulo Analyzer o essere importati dal file Excel esportato in precedenza.</p>
 
-        <h2>5. Generazione e compilazione</h2>
+        <h2>4. Generazione e compilazione</h2>
         <ol>
           <li>Premi <b>Estrai / Aggiorna anteprima</b>.</li>
           <li>Controlla l'elenco completo prima di iniziare il collaudo.</li>
@@ -242,6 +293,7 @@ class SuiteHelpDialog(QDialog):
         <h2>Aggiornamenti</h2>
         <p>All'avvio la suite verifica in background se è disponibile una nuova versione; il controllo si può avviare anche da <b>Aiuto &gt; Controlla aggiornamenti</b>. Su Windows il pulsante <b>Scarica e installa</b> scarica l'installer, salva il lavoro corrente, chiude l'applicazione e avvia l'installazione.</p>
 
+        <hr class="pagebreak" />
         <h2>Verifiche prima della chiusura</h2>
         <ol>
           <li>Controllare che l'intestazione sia completa.</li>
@@ -263,6 +315,8 @@ class SuiteHelpDialog(QDialog):
 
         <h2>Risoluzione dei problemi</h2>
         <table><tr><th>Sintomo</th><th>Controllo / soluzione</th></tr>
+          <tr><td>Modello ONNX non pronto</td><td>Verifica la cartella selezionata e la presenza di model_quint8_avx2.onnx e tokenizer.json. Se il checksum è errato, recupera il file originale. Non disabilitare i controlli. Il motore Classico è selezionabile manualmente.</td></tr>
+          <tr><td>Origine dati o foglio non corretti</td><td>Apri Strumenti &gt; Origine dati e foglio Excel, verifica riga iniziale, colonne e nome del foglio, quindi salva.</td></tr>
           <tr><td>Nessun MAP estratto</td><td>Controlla numero richiesto, codice commerciale, data collaudo, periodo e file MAP selezionato. Il riepilogo indica quanti record sono entrati nel pool. Verifica intestazioni e colonna data del file Excel; date future e non valide sono escluse.</td></tr>
           <tr><td>Filtro MAP senza risultati</td><td>Usa temporaneamente <b>Tutti</b>, poi confronta il valore effettivo della colonna <b>Commessa S Codice commerciale</b>. Il filtro e una sottostringa: deve comparire nel codice.</td></tr>
           <tr><td>Ticket JARVIS non si apre</td><td>Riprova dopo l'aggiornamento della lista cliccando il numero ticket nella riga corretta. Verifica connessione, browser predefinito e accesso JARVIS.</td></tr>
@@ -276,8 +330,10 @@ class SuiteHelpDialog(QDialog):
         return cls._base("""
         <h1>Metodo, interpretazione e limiti</h1>
         <h2>Come lavora l'Analyzer</h2>
-        <p>Il testo viene normalizzato conservando, per quanto possibile, codici tecnici come <code>E32.0</code>, <code>DM30</code>, <code>S41A</code> o <code>BH4.0</code>. Le righe candidate vengono confrontate e collegate in gruppi di similarità. Il rappresentante del gruppo è scelto come testo centrale, non semplicemente come prima riga.</p>
+        <p>Il motore ONNX usa il dizionario, embedding MiniLM di 384 dimensioni e un punteggio combinato: 80% similarità coseno e 20% similarità testuale RapidFuzz. I vincoli espliciti su allarmi, negazioni, override e documentazione elettrica/meccanica riducono alcuni falsi accorpamenti. Il raggruppamento richiede coerenza fra tutte le coppie, evitando concatenazioni spurie; il rappresentante è scelto tramite medoid ponderato (campione massimo di 200 testi distinti). Le descrizioni originali e i codici tecnici restano tracciabili.</p>
 
+        <h2>Verifica scientifica del metodo</h2>
+        <p>I pesi e le soglie sono iniziali, non dimostrati ottimali. Confronta gli stessi giornali usando tools/valuta_profili.py. Il confronto disattiva la memoria durante il raggruppamento e può usare le coppie validate come etichette con --memory-db. Precisione e recall si riferiscono alle sole coppie etichettate. Usa un campione di validazione rappresentativo e separato da quello di calibrazione. La dimensione massima per ONNX è di 20.000 righe; il costo del confronto cresce con il numero di descrizioni distinte. Il metodo greedy non garantisce un optimum globale.</p>
         <h2>Ipotesi da verificare</h2>
         <ul>
           <li>Descrizioni simili possono riferirsi a cause differenti.</li>

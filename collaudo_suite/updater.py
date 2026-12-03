@@ -4,9 +4,11 @@ import hashlib
 import json
 import os
 import re
+import ssl
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +23,30 @@ DOWNLOAD_TIMEOUT = 30
 DOWNLOAD_CHUNK_SIZE = 256 * 1024
 USER_AGENT = "CollaudoSuite-Updater"
 _SHA256_RE = re.compile(r"\b([a-fA-F0-9]{64})\b")
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """Usa l'archivio certificati nativo del sistema (Windows/ aziendale) se truststore è disponibile."""
+    try:
+        import truststore  # type: ignore
+
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except ImportError:
+        return ssl.create_default_context()
+
+
+def _validate_url_scheme(url: str, *, allow_file: bool = False) -> str:
+    parsed = urllib.parse.urlparse(url.strip())
+    allowed = {"https", "file"} if allow_file else {"https"}
+    if parsed.scheme.lower() not in allowed:
+        raise ValueError(f"Schema URL non consentito per l'aggiornamento: {parsed.scheme or 'vuoto'}")
+    return url.strip()
+
+
+def _urlopen(request: urllib.request.Request, timeout: float):
+    if request.type == "https":
+        return urllib.request.urlopen(request, timeout=timeout, context=_ssl_context())
+    return urllib.request.urlopen(request, timeout=timeout)
 
 
 @dataclass(frozen=True)
@@ -49,7 +75,9 @@ def _pick_asset_url(assets: list[dict]) -> str:
     for asset in assets:
         name = str(asset.get("name", "")).lower()
         if name.endswith((".exe", ".msi", ".zip")):
-            return str(asset.get("browser_download_url", ""))
+            url = str(asset.get("browser_download_url", "")).strip()
+            if url.lower().startswith("https://"):
+                return url
     return ""
 
 
@@ -59,7 +87,9 @@ def _pick_sha256_url(assets: list[dict], installer_url: str = "") -> str:
     for asset in assets:
         name = str(asset.get("name", "")).lower()
         if name.endswith(".sha256"):
-            url = str(asset.get("browser_download_url", ""))
+            url = str(asset.get("browser_download_url", "")).strip()
+            if not url.lower().startswith("https://"):
+                continue
             if installer_name and name == f"{installer_name}.sha256":
                 return url
             if not fallback:
@@ -75,8 +105,9 @@ def _parse_sha256_digest(text: str) -> str:
 
 
 def _fetch_expected_sha256(url: str) -> str:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+    safe_url = _validate_url_scheme(url, allow_file=True)
+    request = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT})
+    with _urlopen(request, timeout=REQUEST_TIMEOUT) as response:
         content = response.read(4096).decode("utf-8", errors="replace")
     return _parse_sha256_digest(content)
 
@@ -92,7 +123,7 @@ def fetch_latest_release() -> UpdateInfo | None:
         RELEASES_API_URL,
         headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT},
     )
-    with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+    with _urlopen(request, timeout=REQUEST_TIMEOUT) as response:
         payload = json.loads(response.read().decode("utf-8"))
 
     tag = str(payload.get("tag_name", "")).strip()
@@ -101,11 +132,13 @@ def fetch_latest_release() -> UpdateInfo | None:
 
     assets = payload.get("assets", []) or []
     download_url = _pick_asset_url(assets)
+    html_url = str(payload.get("html_url", "")).strip()
+    release_url = html_url if html_url.lower().startswith("https://") else ""
     return UpdateInfo(
         version=tag.lstrip("vV"),
         notes=str(payload.get("body", "")).strip(),
         download_url=download_url,
-        release_url=str(payload.get("html_url", "")),
+        release_url=release_url,
         sha256_url=_pick_sha256_url(assets, download_url),
     )
 
@@ -122,9 +155,12 @@ def can_self_install(info: UpdateInfo, platform: str | None = None) -> bool:
 
 def installer_download_path(info: UpdateInfo, directory: Path | None = None) -> Path:
     """Percorso locale (cartella temporanea) in cui salvare l'installer scaricato."""
-    name = info.download_url.rstrip("/").rsplit("/", 1)[-1] or f"CollaudoSuite-Setup-{info.version}.exe"
+    fallback_name = f"CollaudoSuite-Setup-{info.version}.exe"
+    raw_name = info.download_url.rstrip("/").rsplit("/", 1)[-1] or fallback_name
     # Evita che un nome remoto anomalo esca dalla cartella di destinazione.
-    name = Path(name).name
+    name = Path(urllib.parse.unquote(raw_name)).name
+    if not name or name in {".", ".."}:
+        name = fallback_name
     base = directory if directory is not None else Path(tempfile.gettempdir()) / "CollaudoSuite-update"
     return base / name
 
@@ -161,10 +197,11 @@ class UpdateDownloadWorker(QThread):
     def run(self) -> None:
         partial = self._destination.with_name(self._destination.name + ".part")
         try:
+            safe_url = _validate_url_scheme(self._url, allow_file=True)
             self._destination.parent.mkdir(parents=True, exist_ok=True)
-            request = urllib.request.Request(self._url, headers={"User-Agent": USER_AGENT})
+            request = urllib.request.Request(safe_url, headers={"User-Agent": USER_AGENT})
             hasher = hashlib.sha256()
-            with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response:
+            with _urlopen(request, timeout=DOWNLOAD_TIMEOUT) as response:
                 total = int(response.headers.get("Content-Length") or 0)
                 received = 0
                 with open(partial, "wb") as handle:
@@ -192,7 +229,7 @@ class UpdateDownloadWorker(QThread):
                     )
 
             os.replace(partial, self._destination)
-        except Exception as exc:  # rete, disco o annullamento: mai crash della GUI
+        except Exception as exc:
             try:
                 partial.unlink(missing_ok=True)
             except OSError:
@@ -220,11 +257,12 @@ class UpdateCheckWorker(QThread):
     def run(self) -> None:
         try:
             info = fetch_latest_release()
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
-            self.check_failed.emit(str(exc))
+        except Exception as exc:
+            if not self.isInterruptionRequested():
+                self.check_failed.emit(str(exc))
             return
-        except Exception as exc:  # difesa da risposte GitHub inattese
-            self.check_failed.emit(str(exc))
+
+        if self.isInterruptionRequested():
             return
 
         if info is None:

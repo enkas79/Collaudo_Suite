@@ -1,4 +1,5 @@
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,10 +8,11 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
-    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtCore import QEventLoop, QSettings, QTimer
     from PySide6.QtWidgets import QApplication, QStyledItemDelegate
 except ImportError:  # PySide6 (o le librerie grafiche di sistema) non disponibili
     QApplication = None
+    QSettings = None
 
 if QApplication is not None:
     from collaudo_suite.main import SuiteMainWindow
@@ -21,7 +23,17 @@ if QApplication is not None:
 class SuiteGuiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls._settings_tmp = Path(tempfile.mkdtemp(prefix="collaudo_gui_settings_"))
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(cls._settings_tmp))
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.SystemScope, str(cls._settings_tmp))
         cls.app = QApplication.instance() or QApplication([])
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.app is not None:
+            cls.app.processEvents()
+        shutil.rmtree(cls._settings_tmp, ignore_errors=True)
 
     def setUp(self):
         # Nessuna chiamata di rete durante i test.
@@ -29,7 +41,15 @@ class SuiteGuiTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.window = SuiteMainWindow()
-        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(self._cleanup_window)
+
+    def _cleanup_window(self) -> None:
+        self.window.checklist._dirty = False
+        self.window.close()
+        self.window.checklist.wait_for_background_tasks(1500)
+        self.window.analyzer.wait_for_background_tasks(1500)
+        self.window.deleteLater()
+        self.app.processEvents()
 
     def _menu_titles(self, title: str) -> list[str]:
         for action in self.window.menuBar().actions():
@@ -42,6 +62,37 @@ class SuiteGuiTests(unittest.TestCase):
         self.assertIn("Guida", entries)
         self.assertIn("Controlla aggiornamenti", entries)
         self.assertTrue(any(entry.startswith("Informazioni su") for entry in entries))
+
+    def test_source_configuration_moved_to_tools(self):
+        from PySide6.QtWidgets import QDialog
+        entries = self._menu_titles("Strumenti")
+        self.assertIn("Origine dati e foglio Excel...", entries)
+        self.assertIn("Regole classificazione e priorita...", entries)
+        a = self.window.analyzer
+        self.assertIs(a.txt_start.window(), a.source_dialog)
+        self.assertIs(a.txt_sheet.window(), a.source_dialog)
+        before = a.txt_start.text()
+        def cancel():
+            a.txt_start.setText("99")
+            return QDialog.DialogCode.Rejected
+        with mock.patch.object(a.source_dialog, "exec", side_effect=cancel):
+            a.show_source_settings()
+        self.assertEqual(a.txt_start.text(), before)
+
+    def test_review_candidates_not_preselected(self):
+        from PySide6.QtCore import Qt
+
+        from collaudo_suite.analyzer.models import AnalysisReport
+        a = self.window.analyzer
+        row = {"GRUPPO":"Non raggruppata", "PRIORITA PROPOSTA":"Prioritaria", "CATEGORIA PROPOSTA":"Sicurezza", "TESTO_ORIGINALE":"Emergenza non funzionante", "DATA":"N/D", "FILE":"test.xlsx", "FOGLIO":"Punti Aperti", "CELLA":"B14", "EVIDENZA PRIORITA":"Emergenza non funzionante"}
+        report = AnalysisReport(mode="no_keywords", screening_rows=[row])
+        a.analysis_report = report
+        a._populate_review_table()
+        a._populate_controls_table(report)
+        self.assertEqual(a.review_table.rowCount(), 1)
+        self.assertEqual(a.controls_table.rowCount(), 1)
+        self.assertEqual(a.controls_table.item(0,0).checkState(), Qt.CheckState.Unchecked)
+        self.assertFalse(a.selected_controls())
 
     def test_file_menu_mirrors_toolbar_commands(self):
         entries = self._menu_titles("File")
@@ -82,6 +133,7 @@ class SuiteGuiTests(unittest.TestCase):
 
     def test_spinbox_arrow_assets_exist_and_are_valid(self):
         from PySide6.QtGui import QPixmap
+
         from collaudo_suite.styles import _asset_url
 
         for asset_name in ("spin_up.png", "spin_down.png"):
@@ -145,14 +197,20 @@ class SuiteGuiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "checklist.pdf"
             loop = QEventLoop()
+            timer = QTimer()
+            timer.setSingleShot(True)
+            timer.timeout.connect(loop.quit)
             opened: list[str] = []
             with mock.patch.object(checklist, "_open_pdf", side_effect=lambda path: opened.append(str(path))), \
                     mock.patch("collaudo_suite.checklist.app.QMessageBox") as box:
                 checklist._start_pdf_export(target, for_print=False)
                 self.assertIsNotNone(checklist._pdf_thread)
                 checklist._pdf_thread.finished.connect(loop.quit)
-                QTimer.singleShot(20000, loop.quit)
-                loop.exec()
+                timer.start(20000)
+                try:
+                    loop.exec()
+                finally:
+                    timer.stop()
                 self.app.processEvents()
 
             box.critical.assert_not_called()
@@ -216,6 +274,66 @@ class SuiteGuiTests(unittest.TestCase):
             note_item = checklist.table.item(data_row, COL_NOTE)
             note_item.setText("Controllo ok")
             self.assertTrue(checklist._dirty)
+
+    def test_semantic_default_and_profile_switch(self):
+        from PySide6.QtCore import QSettings
+
+        from collaudo_suite.analyzer.app import AnalyzerWindow
+        with tempfile.TemporaryDirectory() as tmp:
+            ini = str(Path(tmp) / "settings.ini")
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp}), mock.patch(
+                "collaudo_suite.analyzer.app.QSettings",
+                side_effect=lambda *_a, **_kw: QSettings(ini, QSettings.Format.IniFormat),
+            ):
+                window = AnalyzerWindow()
+                try:
+                    assert window.combo_algo.currentData() == "semantico"
+                    assert window.combo_algo.count() == 2
+                    assert window.combo_profile.currentData() == "bilanciato"
+                    assert window.spin_thresh.value() == 75
+                    assert window.chk_memory.isChecked()
+                    assert "153" in window.lbl_dictionary.text()
+                    assert window.txt_dictionary.text() == ""
+                    window.combo_algo.setCurrentIndex(window.combo_algo.findData("combinato"))
+                    assert window.spin_thresh.value() == 55
+                    window._save_settings()
+                    window.settings.sync()
+                    another = AnalyzerWindow()
+                    try:
+                        assert another.combo_algo.currentData() == "semantico"
+                        assert another.spin_thresh.value() == 75
+                    finally:
+                        another.close()
+                finally:
+                    window.close()
+
+    def test_memory_panel_pair_confirmation_and_revocation(self):
+        from PySide6.QtCore import QItemSelectionModel
+        from PySide6.QtWidgets import QMessageBox
+
+        from collaudo_suite.analyzer.memory import AssociationMemory, pair
+        from collaudo_suite.analyzer.memory_ui import MemoryPanel
+        from collaudo_suite.analyzer.models import AnalysisReport
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp}):
+            panel = MemoryPanel()
+            try:
+                panel.set_report(AnalysisReport(mode="no_keywords", review_rows=[
+                    {"group": 1, "text": "Perdita olio", "file": "a.xlsx", "sheet": "Punti Aperti", "cell": "B14"},
+                    {"group": None, "text": "Lubrificante fuoriesce", "file": "b.xlsx", "sheet": "Punti Aperti", "cell": "B15"},
+                ]))
+                sel = panel.source.selectionModel()
+                flags = QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows
+                sel.select(panel.source.model().index(0, 0), flags)
+                sel.select(panel.source.model().index(1, 0), flags)
+                assert panel.confirm_btn.isEnabled()
+                with mock.patch("collaudo_suite.analyzer.memory_ui.QMessageBox.question", return_value=QMessageBox.StandardButton.Yes):
+                    panel._save_pair(1)
+                    assert AssociationMemory().load() == {pair("Perdita olio", "Lubrificante fuoriesce"): 1}
+                    panel.saved.selectRow(0)
+                    panel._revoke()
+                    assert not AssociationMemory().load()
+            finally:
+                panel.close()
 
     def test_analyzer_settings_persistence_and_control_suggestions(self):
         from PySide6.QtCore import QSettings

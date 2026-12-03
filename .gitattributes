@@ -1,0 +1,6 @@
+models/** binary
+collaudo_suite/assets/*.pdf binary
+collaudo_suite/assets/*.png binary
+collaudo_suite/assets/*.ico binary
+collaudo_suite/checklist/data/*.xlsx binary
+collaudo_suite/checklist/data/schede/*.docx binary

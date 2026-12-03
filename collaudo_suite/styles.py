@@ -166,12 +166,8 @@ QTableWidget {
 QTableWidget::item {
     padding: 4px;
 }
-QTableWidget::item:hover {
-    background-color: #eeeeee;
-    color: #000000;
-}
 QTableWidget::item:selected {
-    background-color: #dcdcdc;
+    background-color: #dcebf7;
     color: #000000;
 }
 QHeaderView::section {
