@@ -283,22 +283,78 @@ class SuiteGuiTests(unittest.TestCase):
                 window = AnalyzerWindow()
                 try:
                     assert window.combo_algo.currentData() == "semantico"
-                    assert window.combo_algo.count() == 2
+                    assert window.combo_algo.count() == 3
                     assert window.combo_profile.currentData() == "bilanciato"
                     assert window.spin_thresh.value() == 75
                     assert window.chk_memory.isChecked()
                     assert "153" in window.lbl_dictionary.text()
                     assert window.txt_dictionary.text() == ""
+                    assert window.ai_config_widget.isHidden()
+
+                    window.combo_algo.setCurrentIndex(window.combo_algo.findData("ibrido"))
+                    assert not window.ai_config_widget.isHidden()
+                    assert window.combo_ai_mode.currentData() == "IBRIDA"
+                    assert window.combo_ai_device.currentData() == "AUTO"
+                    assert window.chk_llm_enabled.isChecked()
+
                     window.combo_algo.setCurrentIndex(window.combo_algo.findData("combinato"))
                     assert window.spin_thresh.value() == 55
+                    assert window.ai_config_widget.isHidden()
                     window._save_settings()
                     window.settings.sync()
                     another = AnalyzerWindow()
                     try:
-                        assert another.combo_algo.currentData() == "semantico"
-                        assert another.spin_thresh.value() == 75
+                        assert another.combo_algo.currentData() == "combinato"
                     finally:
                         another.close()
+                finally:
+                    window.close()
+
+    def test_ai_hybrid_controls_persistence_and_params(self):
+        from PySide6.QtCore import QSettings
+
+        from collaudo_suite.analyzer.app import AnalyzerWindow
+        with tempfile.TemporaryDirectory() as tmp:
+            ini = str(Path(tmp) / "ai_settings.ini")
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": tmp}), mock.patch(
+                "collaudo_suite.analyzer.app.QSettings",
+                side_effect=lambda *_a, **_kw: QSettings(ini, QSettings.Format.IniFormat),
+            ):
+                window = AnalyzerWindow()
+                try:
+                    window.combo_algo.setCurrentIndex(window.combo_algo.findData("ibrido"))
+                    window.combo_ai_mode.setCurrentIndex(window.combo_ai_mode.findData("APPROFONDITA"))
+                    window.combo_embedding_model.setCurrentIndex(window.combo_embedding_model.findData("bge_m3"))
+                    window.combo_llm_model.setCurrentIndex(window.combo_llm_model.findData("qwen3_5_4b_int4"))
+                    window.combo_ai_device.setCurrentIndex(window.combo_ai_device.findData("GPU"))
+                    window.chk_llm_enabled.setChecked(False)
+                    window.spin_ai_threads.setValue(6)
+                    window.spin_ai_class_thresh.setValue(82)
+                    params = window._collect_params()
+                    assert params.algorithm == "ibrido"
+                    assert params.ai_mode == "APPROFONDITA"
+                    assert params.embedding_model == "bge_m3"
+                    assert params.llm_model == "qwen3_5_4b_int4"
+                    assert params.ai_device == "GPU"
+                    assert params.llm_enabled is False
+                    assert params.ai_threads == 6
+                    assert params.ai_class_threshold == 82
+                    assert "RAM app:" in window.lbl_ram.text()
+                    window._save_settings()
+                    window.settings.sync()
+
+                    reloaded = AnalyzerWindow()
+                    try:
+                        assert reloaded.combo_algo.currentData() == "ibrido"
+                        assert reloaded.combo_ai_mode.currentData() == "APPROFONDITA"
+                        assert reloaded.combo_embedding_model.currentData() == "bge_m3"
+                        assert reloaded.combo_llm_model.currentData() == "qwen3_5_4b_int4"
+                        assert reloaded.combo_ai_device.currentData() == "GPU"
+                        assert not reloaded.chk_llm_enabled.isChecked()
+                        assert reloaded.spin_ai_threads.value() == 6
+                        assert reloaded.spin_ai_class_thresh.value() == 82
+                    finally:
+                        reloaded.close()
                 finally:
                     window.close()
 
