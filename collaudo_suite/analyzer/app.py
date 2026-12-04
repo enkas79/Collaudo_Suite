@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import re
 import textwrap
+from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSizePolicy,
     QSpinBox,
@@ -151,19 +153,22 @@ class AnalyzerWindow(QMainWindow):
         controls_layout.addWidget(self._separator())
         self.source_dialog = QDialog(self)
         self.source_dialog.setWindowTitle("Origine dati e foglio Excel")
-        self.source_dialog.setMinimumWidth(420)
+        self.source_dialog.setMinimumWidth(480)
         source_layout = QVBoxLayout(self.source_dialog)
         source_layout.addWidget(self._section_label("ORIGINE DATI"))
         coord_grid = QGridLayout()
         coord_grid.addWidget(QLabel("Riga start"), 0, 0)
         coord_grid.addWidget(QLabel("Col. analisi"), 0, 1)
         coord_grid.addWidget(QLabel("Col. data"), 0, 2)
+        coord_grid.addWidget(QLabel("Col. responsabile"), 0, 3)
         self.txt_start = self._line_edit("14")
         self.txt_col = self._line_edit("B")
         self.txt_date = self._line_edit("E")
+        self.txt_owner = self._line_edit("J")
         coord_grid.addWidget(self.txt_start, 1, 0)
         coord_grid.addWidget(self.txt_col, 1, 1)
         coord_grid.addWidget(self.txt_date, 1, 2)
+        coord_grid.addWidget(self.txt_owner, 1, 3)
         source_layout.addLayout(coord_grid)
 
         period_grid = QGridLayout()
@@ -421,7 +426,10 @@ class AnalyzerWindow(QMainWindow):
 
     def _refresh_source_summary(self):
         sheet = "Tutti i fogli" if self.chk_all_sheets.isChecked() else self.txt_sheet.text()
-        self.lbl_source.setText(f"{sheet} | riga {self.txt_start.text()} | testo {self.txt_col.text()} | data {self.txt_date.text() or '-'}")
+        self.lbl_source.setText(
+            f"{sheet} | riga {self.txt_start.text()} | testo {self.txt_col.text()} | "
+            f"data {self.txt_date.text() or '-'} | resp. {self.txt_owner.text() or '-'}"
+        )
 
     def _accept_source_settings(self):
         from .excel_utils import cell_to_indices, col_to_index
@@ -431,6 +439,8 @@ class AnalyzerWindow(QMainWindow):
                 raise ValueError("Riga o colonna oltre i limiti di Excel.")
             if self.txt_date.text().strip() and col_to_index(self.txt_date.text()) >= 16384:
                 raise ValueError("Colonna data oltre i limiti di Excel.")
+            if self.txt_owner.text().strip() and col_to_index(self.txt_owner.text()) >= 16384:
+                raise ValueError("Colonna responsabile oltre i limiti di Excel.")
             if not self.chk_all_sheets.isChecked() and not self.txt_sheet.text().strip():
                 raise ValueError("Indicare il nome del foglio oppure selezionare Tutti i fogli.")
         except ValueError as exc:
@@ -442,7 +452,7 @@ class AnalyzerWindow(QMainWindow):
         if self.worker is not None and self.worker.isRunning():
             QMessageBox.information(self, "Analisi in corso", "Terminare l'analisi prima di modificare la sorgente.")
             return
-        fields = (self.txt_start, self.txt_col, self.txt_date, self.txt_sheet)
+        fields = (self.txt_start, self.txt_col, self.txt_date, self.txt_owner, self.txt_sheet)
         snapshot = [field.text() for field in fields]
         all_sheets = self.chk_all_sheets.isChecked()
         if self.source_dialog.exec() == QDialog.DialogCode.Accepted:
@@ -629,6 +639,8 @@ class AnalyzerWindow(QMainWindow):
         self.txt_start.setText(str(self.settings.value("start_cell", "14")))
         self.txt_col.setText(str(self.settings.value("target_col", "B")))
         self.txt_date.setText(str(self.settings.value("date_col", "E")))
+        saved_owner = self.settings.value("owner_col", "J")
+        self.txt_owner.setText("J" if saved_owner is None else str(saved_owner))
         self.txt_sheet.setText(str(self.settings.value("sheet_name", "Punti Aperti")))
         all_sheets_val = self.settings.value("analyze_all_sheets", False)
         all_sheets = (
@@ -672,6 +684,7 @@ class AnalyzerWindow(QMainWindow):
         self.settings.setValue("start_cell", self.txt_start.text().strip() or "14")
         self.settings.setValue("target_col", self.txt_col.text().strip() or "B")
         self.settings.setValue("date_col", self.txt_date.text().strip())
+        self.settings.setValue("owner_col", self.txt_owner.text().strip())
         self.settings.setValue("sheet_name", self.txt_sheet.text().strip() or "Punti Aperti")
         self.settings.setValue("analyze_all_sheets", self.chk_all_sheets.isChecked())
 
@@ -716,6 +729,7 @@ class AnalyzerWindow(QMainWindow):
             start_cell=self.txt_start.text().strip().upper(),
             target_col=self.txt_col.text().strip().upper(),
             date_col=self.txt_date.text().strip().upper(),
+            owner_col=self.txt_owner.text().strip().upper(),
             sheet_name=self.txt_sheet.text().strip() or "Punti Aperti",
             analyze_all_sheets=self.chk_all_sheets.isChecked(),
             stemming=self.chk_stem.isChecked() if not self._semantic_selected() else False,
@@ -974,22 +988,92 @@ class AnalyzerWindow(QMainWindow):
             ))
         return controls
 
+    def _choose_export_mode(self) -> bool | None:
+        """Chiede la vista del report (essenziale a 4 colonne o completa) all'avvio dell'export."""
+        saved_val = self.settings.value("export_essential", True)
+        default_essential = (
+            saved_val
+            if isinstance(saved_val, bool)
+            else str(saved_val).lower() in {"true", "1", "yes"}
+        )
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Esporta report")
+        dialog.setMinimumWidth(440)
+        layout = QVBoxLayout(dialog)
+
+        title = QLabel("Scegli la vista del report da esportare:")
+        layout.addWidget(title)
+
+        radio_essential = QRadioButton("Report essenziale (4 colonne)")
+        radio_essential.setChecked(default_essential)
+        desc_essential = QLabel(
+            "   Concetto principale gruppo, Occorrenze, Data più recente, Responsabile\n"
+            "   (applicato a PDF, Excel, Word, Text e CSV)."
+        )
+        desc_essential.setWordWrap(True)
+
+        radio_full = QRadioButton("Report completo")
+        radio_full.setChecked(not default_essential)
+        desc_full = QLabel(
+            "   Tutte le colonne, KPI, grafico, dettaglio, righe da riesaminare e metadati."
+        )
+        desc_full.setWordWrap(True)
+
+        layout.addWidget(radio_essential)
+        layout.addWidget(desc_essential)
+        layout.addWidget(radio_full)
+        layout.addWidget(desc_full)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        btn_continue = QPushButton("Continua...")
+        btn_continue.setDefault(True)
+        btn_cancel = QPushButton("Annulla")
+        btn_continue.clicked.connect(dialog.accept)
+        btn_cancel.clicked.connect(dialog.reject)
+        buttons.addWidget(btn_continue)
+        buttons.addWidget(btn_cancel)
+        layout.addLayout(buttons)
+
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return None
+            essential = radio_essential.isChecked()
+            self.settings.setValue("export_essential", essential)
+            return essential
+        finally:
+            dialog.deleteLater()
+
     def export_analysis_report(self) -> None:
         if not self.analysis_report:
             return
         if self._export_thread is not None:
             QMessageBox.information(self, "Export in corso", "Un'esportazione del report è già in corso, attendere.")
             return
+        essential = self._choose_export_mode()
+        if essential is None:
+            return
         start_dir = self._last_dir if self._last_dir and Path(self._last_dir).exists() else str(self._downloads_dir())
+        filters = (
+            "PDF essenziale (*.pdf);;Excel essenziale (*.xlsx);;Word essenziale (*.docx);;Text essenziale (*.txt);;CSV essenziale (*.csv)"
+            if essential
+            else "Excel (*.xlsx);;PDF (*.pdf);;Word (*.docx);;Text (*.txt);;CSV (*.csv)"
+        )
         path, selected_filter = QFileDialog.getSaveFileName(
-            self, "Salva report", str(Path(start_dir) / "Report_Analisi"),
-            "Excel (*.xlsx);;PDF (*.pdf);;Word (*.docx);;Text (*.txt);;CSV (*.csv)",
+            self,
+            "Salva report",
+            str(Path(start_dir) / ("Report_Analisi_Essenziale" if essential else "Report_Analisi")),
+            filters,
         )
         if not path:
             return
         self._last_dir = str(Path(path).parent)
         self._save_settings()
-        self._start_report_export(self.analysis_report, path, selected_filter)
+        report_to_export = replace(
+            self.analysis_report,
+            metadata={**self.analysis_report.metadata, "export_mode": "essential" if essential else "full"},
+        )
+        self._start_report_export(report_to_export, path, selected_filter)
 
     def _start_report_export(self, report: AnalysisReport, path: str, selected_filter: str) -> None:
         worker = ReportExportWorker(report, path, selected_filter)

@@ -70,11 +70,15 @@ class ExcelDataLoader:
         progress: ProgressFn,
         status: StatusFn,
         stop_requested: StopFn,
+        owner_col_idx: int = -1,
+        owner_min_row: int = 13,
     ):
         self.params = params
         self.normalizer = normalizer
         self.target_col_idx = target_col_idx
         self.date_col_idx = date_col_idx
+        self.owner_col_idx = owner_col_idx
+        self.owner_min_row = max(1, int(owner_min_row))
         self.start_row_idx = start_row_idx
         self.log = log
         self.progress = progress
@@ -130,6 +134,8 @@ class ExcelDataLoader:
                 wanted_cols = {self.target_col_idx}
                 if self.date_col_idx >= 0:
                     wanted_cols.add(self.date_col_idx)
+                if self.owner_col_idx >= 0:
+                    wanted_cols.add(self.owner_col_idx)
                 period_start_iso = period_start.isoformat() if period_start is not None else None
                 period_end_iso = period_end.isoformat() if period_end is not None else None
 
@@ -171,8 +177,16 @@ class ExcelDataLoader:
                             "analizzo comunque il testo senza data."
                         )
 
+                    owner_col_available = self.owner_col_idx >= 0 and self.owner_col_idx in df.columns
+                    if self.owner_col_idx >= 0 and not owner_col_available:
+                        self._warn(
+                            f"Colonna responsabile {index_to_col(self.owner_col_idx)} assente in {file_name} / {sheet_name}; "
+                            "imposto responsabile vuoto."
+                        )
+
                     target_values = df[self.target_col_idx].tolist()
                     date_values = df[self.date_col_idx].tolist() if date_col_available else None
+                    owner_values = df[self.owner_col_idx].tolist() if owner_col_available else None
                     date_cache: dict[object, tuple[bool, str | None]] = {}
                     invalid_dates = 0
 
@@ -226,20 +240,29 @@ class ExcelDataLoader:
                             excluded_by_period += 1
                             continue
 
+                        excel_row = row_idx + 1
+                        # Mantiene l'allineamento 1:1 sul row_idx del foglio senza offset fissi.
+                        owner = ""
+                        if owner_values is not None and excel_row >= self.owner_min_row and row_idx < len(owner_values):
+                            owner_value = owner_values[row_idx]
+                            if pd.notna(owner_value):
+                                owner = str(owner_value).strip()
+
                         records.append(
                             RowRecord(
                                 file_path=filepath,
                                 file_name=file_name,
                                 sheet=str(sheet_name),
                                 row_index=row_idx,
-                                excel_row=row_idx + 1,
+                                excel_row=excel_row,
                                 target_col_index=self.target_col_idx,
-                                cell=f"{index_to_col(self.target_col_idx)}{row_idx + 1}",
+                                cell=f"{index_to_col(self.target_col_idx)}{excel_row}",
                                 original_text=original,
                                 normalized_text=normalized.normalized,
                                 tokens=normalized.tokens,
                                 technical_codes=normalized.technical_codes,
                                 date_iso=date_iso,
+                                owner=owner,
                             )
                         )
 

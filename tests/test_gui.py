@@ -355,7 +355,9 @@ class SuiteGuiTests(unittest.TestCase):
                 analyzer = AnalyzerWindow()
                 self.addCleanup(analyzer.deleteLater)
                 self.addCleanup(analyzer.close)
+                self.assertEqual(analyzer.txt_owner.text(), "J")
                 analyzer.txt_start.setText("20")
+                analyzer.txt_owner.setText("K")
                 analyzer.spin_thresh.setValue(80)
                 analyzer._save_settings()
                 analyzer.settings.sync()
@@ -364,7 +366,9 @@ class SuiteGuiTests(unittest.TestCase):
                 self.addCleanup(reloaded.deleteLater)
                 self.addCleanup(reloaded.close)
                 self.assertEqual(reloaded.txt_start.text(), "20")
+                self.assertEqual(reloaded.txt_owner.text(), "K")
                 self.assertEqual(reloaded.spin_thresh.value(), 80)
+                self.assertEqual(reloaded._collect_params().owner_col, "K")
 
                 report = AnalysisReport(
                     mode="no_keywords",
@@ -379,6 +383,60 @@ class SuiteGuiTests(unittest.TestCase):
                 reloaded._populate_controls_table(report)
                 self.assertEqual(reloaded.controls_table.rowCount(), 1)
                 self.assertEqual(reloaded.controls_table.item(0, 6).text(), "E32.0")
+
+    def test_export_report_applies_essential_mode_by_default(self):
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QDialog
+
+        from collaudo_suite.analyzer.app import AnalyzerWindow
+        from collaudo_suite.analyzer.models import AnalysisReport
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ini_path = str(Path(tmp) / "export_mode.ini")
+            with mock.patch(
+                "collaudo_suite.analyzer.app.QSettings",
+                side_effect=lambda *_args, **_kwargs: QSettings(ini_path, QSettings.Format.IniFormat),
+            ):
+                analyzer = AnalyzerWindow()
+                self.addCleanup(analyzer.deleteLater)
+                self.addCleanup(analyzer.close)
+                analyzer.analysis_report = AnalysisReport(
+                    mode="no_keywords",
+                    summary=[{
+                        "CONCETTO PRINCIPALE DEL GRUPPO": "Perdita olio",
+                        "NUMERO DI OCCORRENZE": 2,
+                        "DATA PIU RECENTE": "2026-07-10",
+                        "RESPONSABILE": "Mario Rossi",
+                    }],
+                    metadata={"groups": 1},
+                )
+
+                # Con scelta annullata il salvataggio file non viene aperto.
+                with mock.patch("collaudo_suite.analyzer.app.QDialog.exec", return_value=QDialog.DialogCode.Rejected), \
+                        mock.patch("collaudo_suite.analyzer.app.QFileDialog.getSaveFileName") as save_dlg:
+                    analyzer.export_analysis_report()
+                save_dlg.assert_not_called()
+
+                # Di default Esporta report usa la vista essenziale a 4 colonne su qualsiasi formato scelto.
+                captured: list[tuple[AnalysisReport, str, str]] = []
+                out_xlsx = str(Path(tmp) / "out.xlsx")
+                with mock.patch("collaudo_suite.analyzer.app.QDialog.exec", return_value=QDialog.DialogCode.Accepted), \
+                        mock.patch(
+                            "collaudo_suite.analyzer.app.QFileDialog.getSaveFileName",
+                            return_value=(out_xlsx, "Excel essenziale (*.xlsx)"),
+                        ) as save_dlg, \
+                        mock.patch.object(
+                            analyzer,
+                            "_start_report_export",
+                            side_effect=lambda rep, p, f: captured.append((rep, p, f)),
+                        ):
+                    analyzer.export_analysis_report()
+
+                assert "Excel essenziale (*.xlsx)" in save_dlg.call_args.args[3]
+                assert "PDF essenziale (*.pdf)" in save_dlg.call_args.args[3]
+                self.assertEqual(len(captured), 1)
+                self.assertEqual(captured[0][0].metadata.get("export_mode"), "essential")
+                self.assertNotIn("export_mode", analyzer.analysis_report.metadata)
 
 
 if __name__ == "__main__":

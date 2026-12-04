@@ -41,6 +41,7 @@ _INT_COLUMNS = {
     "ID_GRUPPO",
     "RIGA",
     "NUMERO DI OCCORRENZE",
+    "Occorrenze",
     "FILE COINVOLTI",
     "FOGLI COINVOLTI",
 }
@@ -52,6 +53,10 @@ _METADATA_LABELS = {
     "start_row": "Riga iniziale",
     "target_col": "Colonna testo anomalia",
     "date_col": "Colonna data",
+    "owner_col": "Colonna responsabile",
+    "owner_min_row": "Riga minima responsabile",
+    "export_mode": "Modalita esportazione",
+    "pdf_mode": "Modalita PDF",
     "keyword": "Parola chiave",
     "keyword_threshold": "Soglia parola chiave",
     "period_months": "Periodo filtro (mesi)",
@@ -196,19 +201,67 @@ def _render_top_groups_chart_png(summary: list[dict[str, object]]) -> bytes | No
     return buffer.getvalue()
 
 
+def _is_essential_mode(report: AnalysisReport, selected_filter: str) -> bool:
+    filter_text = (selected_filter or "").lower()
+    if any(token in filter_text for token in ("essenzial", "sintetic", "4 colonne", "essential")):
+        return True
+    for key in ("export_mode", "pdf_mode"):
+        meta_mode = str(report.metadata.get(key, "") or "").strip().lower()
+        if meta_mode in {"essential", "essenziale", "compact", "4_columns"}:
+            return True
+    return bool(report.metadata.get("export_essential") or report.metadata.get("pdf_essential"))
+
+
+def _is_essential_pdf(report: AnalysisReport, selected_filter: str) -> bool:
+    return _is_essential_mode(report, selected_filter)
+
+
+def _essential_columns(report: AnalysisReport) -> list[tuple[str, str]]:
+    if report.mode == "with_keywords":
+        return [
+            ("TESTO TROVATO", "Anomalia / testo trovato"),
+            ("FILE", "File"),
+            ("DATA", "Data"),
+            ("RESPONSABILE", "Responsabile"),
+        ]
+    return [
+        ("CONCETTO PRINCIPALE DEL GRUPPO", "Concetto principale gruppo"),
+        ("NUMERO DI OCCORRENZE", "Occorrenze"),
+        ("DATA PIU RECENTE", "Data più recente"),
+        ("RESPONSABILE", "Responsabile"),
+    ]
+
+
+def _essential_summary_rows(report: AnalysisReport) -> list[dict[str, object]]:
+    cols = _essential_columns(report)
+    rows: list[dict[str, object]] = []
+    for row in report.summary:
+        out_row: dict[str, object] = {}
+        for source_key, label in cols:
+            val = row.get(source_key, "")
+            if source_key in {"RESPONSABILE", "DATA PIU RECENTE", "DATA"} and (val is None or str(val).strip() == ""):
+                val = "N/D"
+            elif source_key == "NUMERO DI OCCORRENZE":
+                val = int(val or 0)
+            out_row[label] = val
+        rows.append(out_row)
+    return rows
+
+
 def export_report(report: AnalysisReport, path: str, selected_filter: str) -> list[str]:
     path = prepare_export_path(path, selected_filter)
+    essential = _is_essential_mode(report, selected_filter)
     suffix = Path(path).suffix.lower()
     if suffix == ".xlsx":
-        return _export_xlsx(report, path)
+        return _export_xlsx(report, path, essential=essential)
     if suffix == ".csv":
-        return _export_csv(report, path)
+        return _export_csv(report, path, essential=essential)
     if suffix == ".txt":
-        return _export_txt(report, path)
+        return _export_txt(report, path, essential=essential)
     if suffix == ".docx":
-        return _export_docx(report, path)
+        return _export_docx(report, path, essential=essential)
     if suffix == ".pdf":
-        return _export_pdf(report, path)
+        return _export_pdf(report, path, essential=essential)
     raise ValueError(f"Formato non supportato: {suffix}")
 
 
@@ -304,38 +357,45 @@ def _add_excel_summary_chart(writer: pd.ExcelWriter, summary_df: pd.DataFrame) -
     chart_sheet.add_chart(chart, "A3")
 
 
-def _export_xlsx(report: AnalysisReport, path: str) -> list[str]:
-    summary_df = pd.DataFrame(_clean_rows_for_xml(report.summary))
-    detail_df = pd.DataFrame(_clean_rows_for_xml(report.detail))
-    metadata_df = pd.DataFrame(_clean_rows_for_xml(_metadata_rows(report)))
+def _export_xlsx(report: AnalysisReport, path: str, *, essential: bool = False) -> list[str]:
+    summary_source = _essential_summary_rows(report) if essential else report.summary
+    summary_df = pd.DataFrame(_clean_rows_for_xml(summary_source))
 
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         if not summary_df.empty:
             summary_df.to_excel(writer, sheet_name="Sintesi", index=False)
         else:
             pd.DataFrame([{"MESSAGGIO": "Nessun risultato"}]).to_excel(writer, sheet_name="Sintesi", index=False)
-        if not detail_df.empty:
-            detail_df.to_excel(writer, sheet_name="Dettaglio", index=False)
-        metadata_df.to_excel(writer, sheet_name="Metadati", index=False)
-        if report.memory_rows:
-            pd.DataFrame(_clean_rows_for_xml(report.memory_rows)).to_excel(writer, sheet_name="Memoria", index=False)
-        if report.concept_rows:
-            pd.DataFrame(_clean_rows_for_xml(report.concept_rows)).to_excel(writer, sheet_name="Concetti", index=False)
-        if report.screening_rows:
-            pd.DataFrame(_clean_rows_for_xml(report.screening_rows)).to_excel(writer, sheet_name="Da riesaminare", index=False)
+        if not essential:
+            detail_df = pd.DataFrame(_clean_rows_for_xml(report.detail))
+            metadata_df = pd.DataFrame(_clean_rows_for_xml(_metadata_rows(report)))
+            if not detail_df.empty:
+                detail_df.to_excel(writer, sheet_name="Dettaglio", index=False)
+            metadata_df.to_excel(writer, sheet_name="Metadati", index=False)
+            if report.memory_rows:
+                pd.DataFrame(_clean_rows_for_xml(report.memory_rows)).to_excel(writer, sheet_name="Memoria", index=False)
+            if report.concept_rows:
+                pd.DataFrame(_clean_rows_for_xml(report.concept_rows)).to_excel(writer, sheet_name="Concetti", index=False)
+            if report.screening_rows:
+                pd.DataFrame(_clean_rows_for_xml(report.screening_rows)).to_excel(
+                    writer, sheet_name="Da riesaminare", index=False
+                )
         for sheet in writer.book.worksheets:
             _style_excel_sheet(sheet)
-        if report.mode == "no_keywords":
+        if not essential and report.mode == "no_keywords":
             _add_excel_summary_chart(writer, summary_df)
     return [path]
 
 
-def _export_csv(report: AnalysisReport, path: str) -> list[str]:
+def _export_csv(report: AnalysisReport, path: str, *, essential: bool = False) -> list[str]:
     base = Path(path)
     saved: list[str] = []
-    summary_rows = report.summary if report.summary else [{"MESSAGGIO": "Nessun risultato"}]
+    summary_source = _essential_summary_rows(report) if essential else report.summary
+    summary_rows = summary_source if summary_source else [{"MESSAGGIO": "Nessun risultato"}]
     pd.DataFrame(summary_rows).to_csv(base, index=False, encoding="utf-8-sig")
     saved.append(str(base))
+    if essential:
+        return saved
 
     if report.detail:
         detail_path = base.with_name(base.stem + "_dettaglio.csv")
@@ -361,8 +421,29 @@ def _export_csv(report: AnalysisReport, path: str) -> list[str]:
     return saved
 
 
-def _export_txt(report: AnalysisReport, path: str) -> list[str]:
+def _export_txt(report: AnalysisReport, path: str, *, essential: bool = False) -> list[str]:
     with open(path, "w", encoding="utf-8") as handle:
+        if essential:
+            handle.write("REPORT ANALISI COLLAUDO SUITE (ESSENZIALE)\n")
+            handle.write("=" * 80 + "\n\n")
+            files_count = report.metadata.get("files_count", "N/D")
+            records_read = report.metadata.get("records_read", len(report.review_rows) or 0)
+            count_label = (
+                f"Corrispondenze: {report.metadata.get('hits', len(report.summary))}"
+                if report.mode == "with_keywords"
+                else f"Gruppi individuati: {report.metadata.get('groups', len(report.summary))}"
+            )
+            handle.write(f"File analizzati: {files_count} | Righe lette: {records_read} | {count_label}\n\n")
+            handle.write("SINTESI (4 COLONNE)\n")
+            handle.write("-" * 80 + "\n")
+            summary_rows = _essential_summary_rows(report)
+            if not summary_rows:
+                handle.write("Nessun risultato.\n")
+            for row in summary_rows:
+                handle.writelines(f"{key}: {value}\n" for key, value in row.items())
+                handle.write("-" * 80 + "\n")
+            return [path]
+
         handle.write("REPORT ANALISI COLLAUDO SUITE\n")
         handle.write("=" * 80 + "\n\n")
         handle.write("RIEPILOGO\n")
@@ -429,7 +510,7 @@ def _mark_docx_row(row, *, is_header: bool = False) -> None:
         tr_pr.append(OxmlElement("w:tblHeader"))
 
 
-def _export_docx(report: AnalysisReport, path: str) -> list[str]:
+def _export_docx(report: AnalysisReport, path: str, *, essential: bool = False) -> list[str]:
     try:
         from docx import Document  # type: ignore
         from docx.enum.section import WD_ORIENT
@@ -445,6 +526,32 @@ def _export_docx(report: AnalysisReport, path: str) -> list[str]:
     section.right_margin = Mm(12)
     section.top_margin = Mm(12)
     section.bottom_margin = Mm(12)
+
+    if essential:
+        doc.add_heading("Report Analisi Anomalie — Riepilogo essenziale", level=0)
+        files_count = report.metadata.get("files_count", "N/D")
+        records_read = report.metadata.get("records_read", len(report.review_rows) or 0)
+        count_label = (
+            f"Corrispondenze: {report.metadata.get('hits', len(report.summary))}"
+            if report.mode == "with_keywords"
+            else f"Gruppi individuati: {report.metadata.get('groups', len(report.summary))}"
+        )
+        doc.add_paragraph(f"File analizzati: {files_count} | Righe lette: {records_read} | {count_label}")
+        doc.add_heading("Sintesi", level=1)
+        widths = (
+            [Mm(143), Mm(45), Mm(28), Mm(57)]
+            if report.mode == "with_keywords"
+            else [Mm(143), Mm(26), Mm(32), Mm(72)]
+        )
+        _add_docx_table(
+            doc,
+            _clean_rows_for_xml(_essential_summary_rows(report)),
+            font_pt=Pt(9),
+            header_rgb=RGBColor(0xFF, 0xFF, 0xFF),
+            col_widths=widths,
+        )
+        doc.save(path)
+        return [path]
 
     doc.add_heading("Report Analisi Collaudo Suite", level=0)
 
@@ -499,16 +606,27 @@ def _export_docx(report: AnalysisReport, path: str) -> list[str]:
     return [path]
 
 
-def _add_docx_table(doc, rows: list[dict[str, object]], *, font_pt, header_rgb) -> None:
+def _add_docx_table(
+    doc,
+    rows: list[dict[str, object]],
+    *,
+    font_pt,
+    header_rgb,
+    col_widths: list[object] | None = None,
+) -> None:
     if not rows:
         doc.add_paragraph("Nessun risultato.")
         return
     columns = list(rows[0].keys())
     table = doc.add_table(rows=1, cols=len(columns))
     table.style = "Table Grid"
+    if col_widths and len(col_widths) == len(columns):
+        table.autofit = False
     _mark_docx_row(table.rows[0], is_header=True)
     for idx, column in enumerate(columns):
         cell = table.rows[0].cells[idx]
+        if col_widths and idx < len(col_widths):
+            cell.width = col_widths[idx]
         _set_docx_cell_shading(cell, "1E3A5F")
         cell.text = ""
         run = cell.paragraphs[0].add_run(str(_clean_xml_text(str(column))))
@@ -520,6 +638,8 @@ def _add_docx_table(doc, rows: list[dict[str, object]], *, font_pt, header_rgb) 
         _mark_docx_row(table_row, is_header=False)
         for idx, column in enumerate(columns):
             cell = table_row.cells[idx]
+            if col_widths and idx < len(col_widths):
+                cell.width = col_widths[idx]
             text = str(_clean_xml_text(str(row.get(column, ""))))
             if column == "PRIORITA PROPOSTA" and text == "Prioritaria":
                 _set_docx_cell_shading(cell, "FEE2E2")
@@ -556,7 +676,7 @@ def _register_unicode_fonts() -> tuple[str, str]:
     return "Helvetica", "Helvetica-Bold"
 
 
-def _export_pdf(report: AnalysisReport, path: str) -> list[str]:
+def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -> list[str]:
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_CENTER, TA_LEFT
     from reportlab.lib.pagesizes import A4, landscape
@@ -593,7 +713,8 @@ def _export_pdf(report: AnalysisReport, path: str) -> list[str]:
             self.setFont(font_reg, 7.5)
             self.setFillColor(colors.HexColor("#475569"))
             created = str(report.metadata.get("created_at", ""))
-            self.drawString(10 * mm, 5.5 * mm, f"Collaudo Suite - Report Analyzer | {created}")
+            suffix_label = " (Essenziale)" if essential else ""
+            self.drawString(10 * mm, 5.5 * mm, f"Collaudo Suite - Report Analyzer{suffix_label} | {created}")
             self.drawRightString(287 * mm, 5.5 * mm, f"Pag. {self._pageNumber} di {page_count}")
             self.restoreState()
 
@@ -610,74 +731,132 @@ def _export_pdf(report: AnalysisReport, path: str) -> list[str]:
 
     title_style = ParagraphStyle("RepTitle", fontName=font_bold, fontSize=15, leading=18, textColor=colors.HexColor("#1E3A5F"), alignment=TA_LEFT, spaceAfter=4)
     h2_style = ParagraphStyle("RepH2", fontName=font_bold, fontSize=11, leading=14, textColor=colors.HexColor("#1E3A5F"), spaceBefore=6, spaceAfter=4)
-    th_style = ParagraphStyle("RepTH", fontName=font_bold, fontSize=7.4, leading=9, textColor=colors.white, alignment=TA_CENTER)
-    cell_style = ParagraphStyle("RepCell", fontName=font_reg, fontSize=7.2, leading=8.8, textColor=colors.HexColor("#1E293B"), alignment=TA_LEFT)
+    th_font_size = 8.4 if essential else 7.4
+    th_leading = 10.5 if essential else 9.0
+    cell_font_size = 8.0 if essential else 7.2
+    cell_leading = 10.2 if essential else 8.8
+    th_style = ParagraphStyle(
+        "RepTH",
+        fontName=font_bold,
+        fontSize=th_font_size,
+        leading=th_leading,
+        textColor=colors.white,
+        alignment=TA_CENTER,
+        splitLongWords=True,
+    )
+    cell_style = ParagraphStyle(
+        "RepCell",
+        fontName=font_reg,
+        fontSize=cell_font_size,
+        leading=cell_leading,
+        textColor=colors.HexColor("#1E293B"),
+        alignment=TA_LEFT,
+        splitLongWords=True,
+    )
     center_style = ParagraphStyle("RepCenter", parent=cell_style, alignment=TA_CENTER)
     body_style = ParagraphStyle("RepBody", fontName=font_reg, fontSize=8.2, leading=10.5, textColor=colors.HexColor("#334155"))
 
     def p(text: object, style: ParagraphStyle) -> Paragraph:
         return Paragraph(xml_escape(str(text or "")).replace("\n", "<br/>"), style)
 
-    story: list[object] = [p("Report Analisi Anomalie — Collaudo Suite", title_style)]
+    if essential:
+        story: list[object] = [p("Report Analisi Anomalie — Riepilogo essenziale", title_style)]
+        files_count = report.metadata.get("files_count", "N/D")
+        records_read = report.metadata.get("records_read", len(report.review_rows) or 0)
+        count_label = (
+            f"Corrispondenze: {report.metadata.get('hits', len(report.summary))}"
+            if report.mode == "with_keywords"
+            else f"Gruppi individuati: {report.metadata.get('groups', len(report.summary))}"
+        )
+        story.append(p(f"File analizzati: {files_count} | Righe lette: {records_read} | {count_label}", body_style))
+        story.append(Spacer(1, 3 * mm))
+    else:
+        story = [p("Report Analisi Anomalie — Collaudo Suite", title_style)]
 
-    # KPI bar
-    kpis = _summary_kpis(report)
-    kpi_data = [
-        [p(label, th_style) for label, _ in kpis],
-        [p(val, center_style) for _, val in kpis],
-    ]
-    kpi_col_w = (277.0 / max(len(kpis), 1)) * mm
-    kpi_table = Table(kpi_data, colWidths=[kpi_col_w] * len(kpis))
-    kpi_table.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
-        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#F8FAFC")),
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 3),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
-    ]))
-    story.extend([kpi_table, Spacer(1, 3 * mm)])
+        # KPI bar
+        kpis = _summary_kpis(report)
+        kpi_data = [
+            [p(label, th_style) for label, _ in kpis],
+            [p(val, center_style) for _, val in kpis],
+        ]
+        kpi_col_w = (277.0 / max(len(kpis), 1)) * mm
+        kpi_table = Table(kpi_data, colWidths=[kpi_col_w] * len(kpis))
+        kpi_table.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+            ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#F8FAFC")),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ]))
+        story.extend([kpi_table, Spacer(1, 3 * mm)])
 
-    if report.mode == "no_keywords" and report.summary:
-        chart_png = _render_top_groups_chart_png(report.summary)
-        if chart_png:
-            story.append(p("Primi 20 gruppi per occorrenze", h2_style))
-            story.append(Image(io.BytesIO(chart_png), width=230 * mm, height=108 * mm, hAlign="CENTER"))
-            story.append(Spacer(1, 3 * mm))
+        if report.mode == "no_keywords" and report.summary:
+            chart_png = _render_top_groups_chart_png(report.summary)
+            if chart_png:
+                story.append(p("Primi 20 gruppi per occorrenze", h2_style))
+                story.append(Image(io.BytesIO(chart_png), width=230 * mm, height=108 * mm, hAlign="CENTER"))
+                story.append(Spacer(1, 3 * mm))
+
+        story.append(p("Sintesi", h2_style))
 
     # Sintesi table
-    story.append(p("Sintesi", h2_style))
     if report.summary:
-        if report.mode == "with_keywords":
-            cols = [
-                ("FILE", 40 * mm, cell_style),
-                ("CELLA", 16 * mm, center_style),
-                ("TESTO TROVATO", 115 * mm, cell_style),
-                ("DATA", 22 * mm, center_style),
-                ("SCORE_KEYWORD", 18 * mm, center_style),
-                ("CATEGORIA PROPOSTA", 36 * mm, cell_style),
-                ("PRIORITA PROPOSTA", 30 * mm, center_style),
-            ]
+        if essential:
+            if report.mode == "with_keywords":
+                active_cols = [
+                    ("TESTO TROVATO", "Anomalia / testo trovato", 147 * mm, cell_style),
+                    ("FILE", "File", 45 * mm, cell_style),
+                    ("DATA", "Data", 28 * mm, center_style),
+                    ("RESPONSABILE", "Responsabile", 57 * mm, cell_style),
+                ]
+            else:
+                active_cols = [
+                    ("CONCETTO PRINCIPALE DEL GRUPPO", "Concetto principale gruppo", 147 * mm, cell_style),
+                    ("NUMERO DI OCCORRENZE", "Occorrenze", 25 * mm, center_style),
+                    ("DATA PIU RECENTE", "Data più recente", 32 * mm, center_style),
+                    ("RESPONSABILE", "Responsabile", 73 * mm, cell_style),
+                ]
         else:
-            cols = [
-                ("ID_GRUPPO", 12 * mm, center_style),
-                ("CONCETTO PRINCIPALE DEL GRUPPO", 99 * mm, cell_style),
-                ("NUMERO DI OCCORRENZE", 18 * mm, center_style),
-                ("FILE COINVOLTI", 18 * mm, center_style),
-                ("INCIDENZA FILE (%)", 22 * mm, center_style),
-                ("DATA PIU RECENTE", 23 * mm, center_style),
-                ("CATEGORIA PROPOSTA", 42 * mm, cell_style),
-                ("PRIORITA PROPOSTA", 25 * mm, center_style),
-                ("CODICI_TECNICI", 18 * mm, center_style),
-            ]
-        active_cols = [c for c in cols if c[0] in report.summary[0]]
-        if not active_cols:
-            active_cols = [(k, (277.0 / max(len(report.summary[0]), 1)) * mm, cell_style) for k in report.summary[0]]
-        table_data = [[p(name, th_style) for name, _, _ in active_cols]]
+            if report.mode == "with_keywords":
+                cols = [
+                    ("FILE", "FILE", 36 * mm, cell_style),
+                    ("CELLA", "CELLA", 14 * mm, center_style),
+                    ("TESTO TROVATO", "TESTO TROVATO", 93 * mm, cell_style),
+                    ("DATA", "DATA", 21 * mm, center_style),
+                    ("RESPONSABILE", "RESPONSABILE", 35 * mm, cell_style),
+                    ("SCORE_KEYWORD", "SCORE_KEYWORD", 16 * mm, center_style),
+                    ("CATEGORIA PROPOSTA", "CATEGORIA PROPOSTA", 34 * mm, cell_style),
+                    ("PRIORITA PROPOSTA", "PRIORITA PROPOSTA", 28 * mm, center_style),
+                ]
+            else:
+                cols = [
+                    ("ID_GRUPPO", "ID_GRUPPO", 11 * mm, center_style),
+                    ("CONCETTO PRINCIPALE DEL GRUPPO", "CONCETTO PRINCIPALE DEL GRUPPO", 76 * mm, cell_style),
+                    ("NUMERO DI OCCORRENZE", "NUMERO DI OCCORRENZE", 16 * mm, center_style),
+                    ("FILE COINVOLTI", "FILE COINVOLTI", 15 * mm, center_style),
+                    ("INCIDENZA FILE (%)", "INCIDENZA FILE (%)", 18 * mm, center_style),
+                    ("DATA PIU RECENTE", "DATA PIU RECENTE", 21 * mm, center_style),
+                    ("RESPONSABILE", "RESPONSABILE", 42 * mm, cell_style),
+                    ("CATEGORIA PROPOSTA", "CATEGORIA PROPOSTA", 37 * mm, cell_style),
+                    ("PRIORITA PROPOSTA", "PRIORITA PROPOSTA", 23 * mm, center_style),
+                    ("CODICI_TECNICI", "CODICI_TECNICI", 18 * mm, center_style),
+                ]
+            active_cols = [c for c in cols if c[0] in report.summary[0]]
+            if not active_cols:
+                active_cols = [(k, k, (277.0 / max(len(report.summary[0]), 1)) * mm, cell_style) for k in report.summary[0]]
+
+        table_data = [[p(label, th_style) for _, label, _, _ in active_cols]]
         extra_styles = []
-        prio_col_idx = next((idx for idx, (name, _, _) in enumerate(active_cols) if name == "PRIORITA PROPOSTA"), -1)
+        prio_col_idx = next((idx for idx, (key_name, _, _, _) in enumerate(active_cols) if key_name == "PRIORITA PROPOSTA"), -1)
         for r_idx, row in enumerate(report.summary, start=1):
-            table_data.append([p(row.get(name, ""), style) for name, _, style in active_cols])
+            row_cells = []
+            for key_name, _, _, style in active_cols:
+                val = row.get(key_name, "")
+                if key_name in {"RESPONSABILE", "DATA PIU RECENTE", "DATA"} and (val is None or str(val).strip() == ""):
+                    val = "N/D"
+                row_cells.append(p(val, style))
+            table_data.append(row_cells)
             if r_idx % 2 == 0:
                 extra_styles.append(("BACKGROUND", (0, r_idx), (-1, r_idx), colors.HexColor("#F8FAFC")))
             if prio_col_idx >= 0:
@@ -688,20 +867,20 @@ def _export_pdf(report: AnalysisReport, path: str) -> list[str]:
                 elif prio == "Da verificare":
                     extra_styles.append(("BACKGROUND", (prio_col_idx, r_idx), (prio_col_idx, r_idx), colors.HexColor("#FEF3C7")))
                     extra_styles.append(("TEXTCOLOR", (prio_col_idx, r_idx), (prio_col_idx, r_idx), colors.HexColor("#92400E")))
-        tbl = Table(table_data, colWidths=[w for _, w, _ in active_cols], repeatRows=1, splitByRow=True)
+        tbl = Table(table_data, colWidths=[w for _, _, w, _ in active_cols], repeatRows=1, splitByRow=True)
         tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
             ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 3),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ("TOPPADDING", (0, 0), (-1, -1), 3.5 if essential else 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3.5 if essential else 3),
             *extra_styles,
         ]))
         story.append(tbl)
     else:
         story.append(p("Nessun gruppo o risultato trovato.", body_style))
 
-    if report.screening_rows:
+    if not essential and report.screening_rows:
         story.extend([Spacer(1, 3 * mm), p("Da riesaminare (priorita proposte)", h2_style)])
         rev_cols = [
             ("PRIORITA PROPOSTA", 26 * mm, center_style),
@@ -735,7 +914,7 @@ def _export_pdf(report: AnalysisReport, path: str) -> list[str]:
         if len(report.screening_rows) > 150:
             story.append(p(f"... visualizzate le prime 150 righe su {len(report.screening_rows)} (esportare Excel/CSV per l'elenco completo).", body_style))
 
-    if report.warnings:
+    if not essential and report.warnings:
         story.extend([Spacer(1, 3 * mm), p("Avvisi", h2_style)])
         for w in report.warnings[:20]:
             story.append(p(f"- {w}", body_style))

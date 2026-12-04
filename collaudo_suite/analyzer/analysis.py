@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
 from statistics import mean
@@ -78,6 +79,7 @@ class ExcelAnalyzer:
         start_row_idx, start_col_idx = cell_to_indices(params.start_cell)
         target_col_idx = col_to_index(params.target_col)
         date_col_idx = col_to_index(params.date_col) if params.date_col.strip() else -1
+        owner_col_idx = col_to_index(params.owner_col) if params.owner_col.strip() else -1
 
         if start_col_idx >= 0 and start_col_idx != target_col_idx:
             self._warn(
@@ -93,13 +95,15 @@ class ExcelAnalyzer:
             raise ValueError("La soglia deve essere compresa tra 0 e 100.")
         if params.min_occurrences < 1:
             raise ValueError("Min occorrenze deve essere almeno 1.")
+        if params.owner_min_row < 1:
+            raise ValueError("La riga minima responsabile deve essere almeno 1.")
 
         normalizer = TextNormalizer(stemming=params.stemming if params.algorithm != "semantico" else False,
                                     use_nltk=params.algorithm != "semantico")
         if normalizer.warning:
             self._warn(normalizer.warning)
 
-        metadata = self._build_metadata(params, target_col_idx, date_col_idx, start_row_idx)
+        metadata = self._build_metadata(params, target_col_idx, date_col_idx, start_row_idx, owner_col_idx)
         self.log("Parametri analisi:\n")
         for key, value in metadata.items():
             self.log(f"  - {key}: {value}\n")
@@ -115,6 +119,8 @@ class ExcelAnalyzer:
             progress=self.progress,
             status=self.status,
             stop_requested=self.stop_requested,
+            owner_col_idx=owner_col_idx,
+            owner_min_row=params.owner_min_row,
         )
         records, loader_warnings = loader.collect_records()
         self.warnings.extend(loader_warnings)
@@ -305,7 +311,13 @@ class ExcelAnalyzer:
             self.log("AVVISO: " + message + "\n")
 
     @staticmethod
-    def _build_metadata(params: AnalysisParams, target_col_idx: int, date_col_idx: int, start_row_idx: int) -> dict[str, object]:
+    def _build_metadata(
+        params: AnalysisParams,
+        target_col_idx: int,
+        date_col_idx: int,
+        start_row_idx: int,
+        owner_col_idx: int = -1,
+    ) -> dict[str, object]:
         from .data_loader import _period_bounds
 
         period_start, period_end = _period_bounds(params.period_months)
@@ -316,6 +328,8 @@ class ExcelAnalyzer:
             "start_row": start_row_idx + 1,
             "target_col": index_to_col(target_col_idx),
             "date_col": index_to_col(date_col_idx) if date_col_idx >= 0 else "N/D",
+            "owner_col": index_to_col(owner_col_idx) if owner_col_idx >= 0 else "N/D",
+            "owner_min_row": params.owner_min_row,
             "keyword": params.keyword.strip(),
             "keyword_threshold": params.keyword_threshold,
             "period_months": params.period_months,
@@ -362,6 +376,7 @@ class ExcelAnalyzer:
                     "CELLA": record.cell,
                     "TESTO TROVATO": record.original_text,
                     "DATA": record.date_iso or "N/D",
+                    "RESPONSABILE": record.owner or "N/D",
                     "SCORE_KEYWORD": round(score, 1),
                     "CODICI_TECNICI": ", ".join(sorted(record.technical_codes)),
                 }
@@ -500,6 +515,7 @@ class ExcelAnalyzer:
                         "TESTO_ORIGINALE": record.original_text,
                         "TESTO_NORMALIZZATO": self._semantic_texts[idx] if params.algorithm == "semantico" else record.normalized_text,
                         "DATA": record.date_iso or "N/D",
+                        "RESPONSABILE": record.owner or "N/D",
                         "SCORE_VS_RAPPRESENTANTE": round(score, 1),
                         "CODICI_TECNICI": ", ".join(sorted(record.technical_codes)),
                     }
@@ -514,6 +530,7 @@ class ExcelAnalyzer:
                     detail[-1]["CONCETTO VALIDATO"] = self._concept_names.get(self._concepts.get(key(record.original_text)), '')
                     detail[-1]["CONCETTO SUGGERITO"] = self._concept_suggestions.get(key(record.original_text), '')
 
+            owners_summary = self._aggregate_owners(group_records)
             row = {
                 "ID_GRUPPO": group_number,
                 "CONCETTO PRINCIPALE DEL GRUPPO": concept_name or representative.original_text,
@@ -522,6 +539,7 @@ class ExcelAnalyzer:
                 "RAPPRESENTANTE ORIGINALE": representative.original_text,
                 "NUMERO DI OCCORRENZE": len(coherent_members),
                 "DATA PIU RECENTE": latest_date or "N/D",
+                "RESPONSABILE": owners_summary,
                 "FILE COINVOLTI": file_count,
                 "INCIDENZA FILE (%)": round(100 * file_count / eligible_files, 1) if eligible_files else 0,
                 "FOGLI COINVOLTI": sheet_count,
@@ -532,7 +550,7 @@ class ExcelAnalyzer:
             self.log(
                 f"GRUPPO {group_number}: {row['CONCETTO PRINCIPALE DEL GRUPPO']}\n"
                 f"  Occorrenze: {len(coherent_members)} | Data piu recente: {row['DATA PIU RECENTE']} | "
-                f"Score medio: {row['SCORE MEDIO VS RAPPRESENTANTE']}\n\n"
+                f"Responsabile: {owners_summary} | Score medio: {row['SCORE MEDIO VS RAPPRESENTANTE']}\n\n"
             )
 
         if not summary:
@@ -592,6 +610,17 @@ class ExcelAnalyzer:
     def _latest_date(records: list[RowRecord]) -> str | None:
         dates = [r.date_iso for r in records if r.date_iso]
         return max(dates) if dates else None
+
+    @staticmethod
+    def _aggregate_owners(records: list[RowRecord]) -> str:
+        """Aggrega i responsabili del gruppo per frequenza decrescente escludendo valori vuoti."""
+        counts = Counter(r.owner.strip() for r in records if r.owner and r.owner.strip())
+        if not counts:
+            return "N/D"
+        if len(counts) == 1:
+            return next(iter(counts))
+        ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0].casefold(), item[0]))
+        return ", ".join(f"{name} ({count})" for name, count in ordered)
 
     @staticmethod
     def _choose_medoid(indexes: list[int], records: list[RowRecord], algorithm: str) -> int:

@@ -13,6 +13,8 @@ class AnalysisParams:
     start_cell: str = "B14"
     target_col: str = "B"
     date_col: str = "E"
+    owner_col: str = "J"
+    owner_min_row: int = 13
     sheet_name: str = "Punti Aperti"
     analyze_all_sheets: bool = False
     stemming: bool = False
@@ -42,6 +44,7 @@ class RowRecord:
     tokens: set[str] = field(default_factory=set)
     technical_codes: set[str] = field(default_factory=set)
     date_iso: str | None = None
+    owner: str = ""
 
 
 @dataclass(slots=True)
