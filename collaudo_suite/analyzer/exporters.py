@@ -21,10 +21,8 @@ _HEADER_FILL = PatternFill(start_color="1E3A5F", end_color="1E3A5F", fill_type="
 _HEADER_FONT = Font(bold=True, color="FFFFFF", size=10)
 _HEADER_ALIGNMENT = Alignment(horizontal="left", vertical="center", wrap_text=True)
 _ZEBRA_FILL = PatternFill(start_color="F7FAFC", end_color="F7FAFC", fill_type="solid")
-_PRIORITY_HIGH_FILL = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
-_PRIORITY_HIGH_FONT = Font(bold=True, color="991B1B")
-_PRIORITY_MED_FILL = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
-_PRIORITY_MED_FONT = Font(bold=True, color="92400E")
+_CONFLICT_FILL = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+_CONFLICT_FONT = Font(bold=True, color="991B1B")
 _CONFIRMED_FILL = PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid")
 _CONFIRMED_FONT = Font(bold=True, color="166534")
 _THIN_SIDE = Side(style="thin", color="D9E2EC")
@@ -75,8 +73,6 @@ _METADATA_LABELS = {
     "rows_not_grouped": "Righe non raggruppate",
     "pairs_compared": "Coppie confrontate",
     "pairs_accepted": "Coppie associate",
-    "screening_rows": "Righe da riesaminare",
-    "screening_priority_rows": "Righe prioritarie proposte",
     "memory_enabled": "Memoria associazioni attiva",
     "memory_pairs_found": "Decisioni memoria presenti",
     "memory_confirmed_grouped": "Conferme memoria raggruppate",
@@ -86,7 +82,6 @@ _METADATA_LABELS = {
     "dictionary_rows_changed": "Righe modificate dal dizionario",
     "classification_rules": "File regole classificazione",
     "classification_sha256": "SHA-256 regole classificazione",
-    "priority_method": "Metodo screening priorita",
     "concepts_split": "Concetti divisi da vincoli",
     "concept_suggestions_count": "Suggerimenti concetto proposti",
     "WARNING": "Avviso",
@@ -150,8 +145,6 @@ def _summary_kpis(report: AnalysisReport) -> list[tuple[str, str]]:
     else:
         kpis.append(("Gruppi trovati", str(meta.get("groups", len(report.summary)))))
         kpis.append(("Righe raggruppate", str(meta.get("rows_grouped", len(report.detail)))))
-    kpis.append(("Da riesaminare", str(meta.get("screening_rows", len(report.screening_rows)))))
-    kpis.append(("Prioritarie proposte", str(meta.get("screening_priority_rows", 0))))
     kpis.append(("Avvisi", str(len(report.warnings))))
     return kpis
 
@@ -297,17 +290,10 @@ def _style_excel_sheet(sheet) -> None:
             elif col_name in _INT_COLUMNS and isinstance(cell.value, int):
                 cell.number_format = "#,##0"
 
-            if col_name == "PRIORITA PROPOSTA":
-                if text == "Prioritaria":
-                    cell.fill = _PRIORITY_HIGH_FILL
-                    cell.font = _PRIORITY_HIGH_FONT
-                elif text == "Da verificare":
-                    cell.fill = _PRIORITY_MED_FILL
-                    cell.font = _PRIORITY_MED_FONT
-            elif col_name in {"ESITO", "ASSOCIAZIONE_VS_RAPPRESENTANTE", "DECISIONE"}:
+            if col_name in {"ESITO", "ASSOCIAZIONE_VS_RAPPRESENTANTE", "DECISIONE"}:
                 if text == "CONFLITTO":
-                    cell.fill = _PRIORITY_HIGH_FILL
-                    cell.font = _PRIORITY_HIGH_FONT
+                    cell.fill = _CONFLICT_FILL
+                    cell.font = _CONFLICT_FONT
                 elif text in {"Confermata", "Stesso gruppo"}:
                     cell.fill = _CONFIRMED_FILL
                     cell.font = _CONFIRMED_FONT
@@ -376,10 +362,6 @@ def _export_xlsx(report: AnalysisReport, path: str, *, essential: bool = False) 
                 pd.DataFrame(_clean_rows_for_xml(report.memory_rows)).to_excel(writer, sheet_name="Memoria", index=False)
             if report.concept_rows:
                 pd.DataFrame(_clean_rows_for_xml(report.concept_rows)).to_excel(writer, sheet_name="Concetti", index=False)
-            if report.screening_rows:
-                pd.DataFrame(_clean_rows_for_xml(report.screening_rows)).to_excel(
-                    writer, sheet_name="Da riesaminare", index=False
-                )
         for sheet in writer.book.worksheets:
             _style_excel_sheet(sheet)
         if not essential and report.mode == "no_keywords":
@@ -411,10 +393,6 @@ def _export_csv(report: AnalysisReport, path: str, *, essential: bool = False) -
         concept_path = base.with_name(base.stem + "_concetti.csv")
         pd.DataFrame(report.concept_rows).to_csv(concept_path, index=False, encoding="utf-8-sig")
         saved.append(str(concept_path))
-    if report.screening_rows:
-        review_path = base.with_name(base.stem + "_da_riesaminare.csv")
-        pd.DataFrame(report.screening_rows).to_csv(review_path, index=False, encoding="utf-8-sig")
-        saved.append(str(review_path))
     metadata_path = base.with_name(base.stem + "_metadati.csv")
     pd.DataFrame(_metadata_rows(report)).to_csv(metadata_path, index=False, encoding="utf-8-sig")
     saved.append(str(metadata_path))
@@ -480,11 +458,6 @@ def _export_txt(report: AnalysisReport, path: str, *, essential: bool = False) -
             handle.write("\nCONCETTI\n")
             handle.write("-" * 80 + "\n")
             for row in report.concept_rows:
-                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
-        if report.screening_rows:
-            handle.write("\nDA RIESAMINARE (priorita proposte)\n")
-            handle.write("-" * 80 + "\n")
-            for row in report.screening_rows:
                 handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
     return [path]
 
@@ -568,10 +541,6 @@ def _export_docx(report: AnalysisReport, path: str, *, essential: bool = False) 
     doc.add_heading("Sintesi", level=1)
     _add_docx_table(doc, _clean_rows_for_xml(report.summary), font_pt=Pt(8), header_rgb=RGBColor(0xFF, 0xFF, 0xFF))
 
-    if report.screening_rows:
-        doc.add_heading("Da riesaminare (priorita proposte)", level=1)
-        _add_docx_table(doc, _clean_rows_for_xml(report.screening_rows), font_pt=Pt(8), header_rgb=RGBColor(0xFF, 0xFF, 0xFF))
-
     if report.detail:
         doc.add_heading("Dettaglio", level=1)
         _add_docx_table(doc, _clean_rows_for_xml(report.detail), font_pt=Pt(7.5), header_rgb=RGBColor(0xFF, 0xFF, 0xFF))
@@ -641,11 +610,7 @@ def _add_docx_table(
             if col_widths and idx < len(col_widths):
                 cell.width = col_widths[idx]
             text = str(_clean_xml_text(str(row.get(column, ""))))
-            if column == "PRIORITA PROPOSTA" and text == "Prioritaria":
-                _set_docx_cell_shading(cell, "FEE2E2")
-            elif column == "PRIORITA PROPOSTA" and text == "Da verificare":
-                _set_docx_cell_shading(cell, "FEF3C7")
-            elif row_idx % 2 == 0:
+            if row_idx % 2 == 0:
                 _set_docx_cell_shading(cell, "F7FAFC")
             cell.text = ""
             run = cell.paragraphs[0].add_run(text)
@@ -822,24 +787,22 @@ def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -
                 cols = [
                     ("FILE", "FILE", 36 * mm, cell_style),
                     ("CELLA", "CELLA", 14 * mm, center_style),
-                    ("TESTO TROVATO", "TESTO TROVATO", 93 * mm, cell_style),
+                    ("TESTO TROVATO", "TESTO TROVATO", 111 * mm, cell_style),
                     ("DATA", "DATA", 21 * mm, center_style),
-                    ("RESPONSABILE", "RESPONSABILE", 35 * mm, cell_style),
+                    ("RESPONSABILE", "RESPONSABILE", 39 * mm, cell_style),
                     ("SCORE_KEYWORD", "SCORE_KEYWORD", 16 * mm, center_style),
-                    ("CATEGORIA PROPOSTA", "CATEGORIA PROPOSTA", 34 * mm, cell_style),
-                    ("PRIORITA PROPOSTA", "PRIORITA PROPOSTA", 28 * mm, center_style),
+                    ("CATEGORIA PROPOSTA", "CATEGORIA PROPOSTA", 40 * mm, cell_style),
                 ]
             else:
                 cols = [
                     ("ID_GRUPPO", "ID_GRUPPO", 11 * mm, center_style),
-                    ("CONCETTO PRINCIPALE DEL GRUPPO", "CONCETTO PRINCIPALE DEL GRUPPO", 76 * mm, cell_style),
+                    ("CONCETTO PRINCIPALE DEL GRUPPO", "CONCETTO PRINCIPALE DEL GRUPPO", 88 * mm, cell_style),
                     ("NUMERO DI OCCORRENZE", "NUMERO DI OCCORRENZE", 16 * mm, center_style),
                     ("FILE COINVOLTI", "FILE COINVOLTI", 15 * mm, center_style),
                     ("INCIDENZA FILE (%)", "INCIDENZA FILE (%)", 18 * mm, center_style),
                     ("DATA PIU RECENTE", "DATA PIU RECENTE", 21 * mm, center_style),
-                    ("RESPONSABILE", "RESPONSABILE", 42 * mm, cell_style),
-                    ("CATEGORIA PROPOSTA", "CATEGORIA PROPOSTA", 37 * mm, cell_style),
-                    ("PRIORITA PROPOSTA", "PRIORITA PROPOSTA", 23 * mm, center_style),
+                    ("RESPONSABILE", "RESPONSABILE", 48 * mm, cell_style),
+                    ("CATEGORIA PROPOSTA", "CATEGORIA PROPOSTA", 42 * mm, cell_style),
                     ("CODICI_TECNICI", "CODICI_TECNICI", 18 * mm, center_style),
                 ]
             active_cols = [c for c in cols if c[0] in report.summary[0]]
@@ -848,7 +811,6 @@ def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -
 
         table_data = [[p(label, th_style) for _, label, _, _ in active_cols]]
         extra_styles = []
-        prio_col_idx = next((idx for idx, (key_name, _, _, _) in enumerate(active_cols) if key_name == "PRIORITA PROPOSTA"), -1)
         for r_idx, row in enumerate(report.summary, start=1):
             row_cells = []
             for key_name, _, _, style in active_cols:
@@ -859,14 +821,6 @@ def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -
             table_data.append(row_cells)
             if r_idx % 2 == 0:
                 extra_styles.append(("BACKGROUND", (0, r_idx), (-1, r_idx), colors.HexColor("#F8FAFC")))
-            if prio_col_idx >= 0:
-                prio = str(row.get("PRIORITA PROPOSTA", ""))
-                if prio == "Prioritaria":
-                    extra_styles.append(("BACKGROUND", (prio_col_idx, r_idx), (prio_col_idx, r_idx), colors.HexColor("#FEE2E2")))
-                    extra_styles.append(("TEXTCOLOR", (prio_col_idx, r_idx), (prio_col_idx, r_idx), colors.HexColor("#991B1B")))
-                elif prio == "Da verificare":
-                    extra_styles.append(("BACKGROUND", (prio_col_idx, r_idx), (prio_col_idx, r_idx), colors.HexColor("#FEF3C7")))
-                    extra_styles.append(("TEXTCOLOR", (prio_col_idx, r_idx), (prio_col_idx, r_idx), colors.HexColor("#92400E")))
         tbl = Table(table_data, colWidths=[w for _, _, w, _ in active_cols], repeatRows=1, splitByRow=True)
         tbl.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
@@ -879,40 +833,6 @@ def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -
         story.append(tbl)
     else:
         story.append(p("Nessun gruppo o risultato trovato.", body_style))
-
-    if not essential and report.screening_rows:
-        story.extend([Spacer(1, 3 * mm), p("Da riesaminare (priorita proposte)", h2_style)])
-        rev_cols = [
-            ("PRIORITA PROPOSTA", 26 * mm, center_style),
-            ("CATEGORIA PROPOSTA", 42 * mm, cell_style),
-            ("TESTO_ORIGINALE", 118 * mm, cell_style),
-            ("EVIDENZA PRIORITA", 41 * mm, cell_style),
-            ("FILE", 32 * mm, cell_style),
-            ("CELLA", 18 * mm, center_style),
-        ]
-        rev_data = [[p(name, th_style) for name, _, _ in rev_cols]]
-        rev_styles = []
-        for r_idx, row in enumerate(report.screening_rows[:150], start=1):
-            rev_data.append([p(row.get(name, ""), style) for name, _, style in rev_cols])
-            prio = str(row.get("PRIORITA PROPOSTA", ""))
-            if prio == "Prioritaria":
-                rev_styles.append(("BACKGROUND", (0, r_idx), (0, r_idx), colors.HexColor("#FEE2E2")))
-            elif prio == "Da verificare":
-                rev_styles.append(("BACKGROUND", (0, r_idx), (0, r_idx), colors.HexColor("#FEF3C7")))
-            elif r_idx % 2 == 0:
-                rev_styles.append(("BACKGROUND", (0, r_idx), (-1, r_idx), colors.HexColor("#F8FAFC")))
-        rev_tbl = Table(rev_data, colWidths=[w for _, w, _ in rev_cols], repeatRows=1, splitByRow=True)
-        rev_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
-            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-            *rev_styles,
-        ]))
-        story.append(rev_tbl)
-        if len(report.screening_rows) > 150:
-            story.append(p(f"... visualizzate le prime 150 righe su {len(report.screening_rows)} (esportare Excel/CSV per l'elenco completo).", body_style))
 
     if not essential and report.warnings:
         story.extend([Spacer(1, 3 * mm), p("Avvisi", h2_style)])

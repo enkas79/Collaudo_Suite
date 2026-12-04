@@ -241,15 +241,17 @@ class ExcelAnalyzer:
             if best: self._concept_suggestions[k] = f'{self._concept_names[best[1]]} ({best[0]:.1f}/100)'
 
     def _classify_results(self, params, report, records):
-        from .classification import LEVELS, ClassificationRules
-        from .memory import key
+        from .classification import ClassificationRules
+
         rules = ClassificationRules(params.classification_path)
-        report.metadata.update(classification_rules=str(rules.path), classification_sha256=rules.sha256,
-                               priority_method="regole di screening; non valutazione del rischio")
+        report.metadata.update(
+            classification_rules=str(rules.path),
+            classification_sha256=rules.sha256,
+        )
         hits = {(r["PERCORSO_FILE"], r["FOGLIO"], r["CELLA"]) for r in report.detail} if params.keyword.strip() else None
         classifications = {}
         groups = {}
-        # Use full paths to disambiguate equal basenames from different folders.
+        # Usa il percorso completo per distinguere file omonimi in cartelle diverse.
         for i, r in enumerate(records):
             self._check_stop()
             source = (r.file_path, r.sheet, r.cell)
@@ -261,12 +263,6 @@ class ExcelAnalyzer:
             group = self._group_assignments.get(i)
             if group is not None:
                 groups.setdefault(group, []).append(info)
-            if info["PRIORITA PROPOSTA"] != LEVELS[0] or (hits is None and group is None):
-                report.screening_rows.append({"FILE":r.file_name, "PERCORSO_FILE":r.file_path, "FOGLIO":r.sheet, "CELLA":r.cell,
-                    "TESTO_ORIGINALE":r.original_text, "DATA":r.date_iso or "N/D", "CODICI_TECNICI": ", ".join(sorted(r.technical_codes)), **info,
-                    "GRUPPO": group if group is not None else ("Risultato keyword" if hits is not None else "Non raggruppata"),
-                    "CONCETTO VALIDATO": self._concept_names.get(self._concepts.get(key(r.original_text)), ''),
-                    "CONCETTO SUGGERITO": self._concept_suggestions.get(key(r.original_text), '')})
         for row in report.detail:
             row.update(classifications.get((row["PERCORSO_FILE"], row["FOGLIO"], row["CELLA"]), {}))
         for row in report.summary:
@@ -274,10 +270,6 @@ class ExcelAnalyzer:
                 row.update(classifications.get((row["PERCORSO_FILE"], row["FOGLIO"], row["CELLA"]), {}))
             else:
                 row.update(rules.aggregate(groups.get(row["ID_GRUPPO"], [])))
-        report.screening_rows.sort(key=lambda r: (-LEVELS.index(r["PRIORITA PROPOSTA"]), r["FILE"], r["FOGLIO"], r["CELLA"]))
-        report.metadata.update(screening_rows=len(report.screening_rows),
-            screening_priority_rows=sum(r["PRIORITA PROPOSTA"] == "Prioritaria" for r in report.screening_rows))
-        self.log(f"Da riesaminare: {len(report.screening_rows)} righe, {report.metadata['screening_priority_rows']} prioritarie proposte.\n")
 
     def _record_memory_outcomes(self, report, records):
         from .memory import key

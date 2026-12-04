@@ -52,13 +52,11 @@ Le decisioni sono persistenti in SQLite, Windows: `%LOCALAPPDATA%/CollaudoSuite/
 
 Il report Excel aggiunge il foglio **Memoria** se entrambe le descrizioni di almeno una decisione sono presenti. Registra esito, gruppi e decisione. Una conferma non applicata genera un avviso. Il Dettaglio distingue il punteggio algoritmico dalla similarità effettiva usata per il raggruppamento (100 in caso di conferma diretta). Il checksum dello snapshot delle decisioni consente di riprodurre le condizioni dell'analisi se il database viene conservato.
 
-## Classificazione tecnica e priorità (2.0)
+## Classificazione tecnica (2.0)
 
-Regole deterministiche incluse in `collaudo_suite/assets/Regole_classificazione.json` (schema 1). La classificazione è multietichetta; la priorità proposta è Non determinata, Da verificare oppure Prioritaria. Un gruppo eredita le categorie dei membri e il livello più alto. Le evidenze riportano i pattern intercettati. Non determinata non equivale a rischio basso: lo screening non sostituisce la valutazione del rischio né il collaudo.
+Regole deterministiche incluse in `collaudo_suite/assets/Regole_classificazione.json` (schema 1). La classificazione è multietichetta e assegna le categorie tecniche proposte; un gruppo eredita le categorie dei membri. Le regole sono configurabili e non sostituiscono la valutazione tecnica né il collaudo. La sintesi aggiunge INCIDENZA FILE (%), calcolata sui file distinti con almeno una riga ammissibile (non necessariamente macchine distinte).
 
-La scheda **Da riesaminare** mostra righe non raggruppate e righe con indicatori di attenzione; in ricerca keyword solo le corrispondenze segnalate. Il report Excel aggiunge il foglio omonimo se ci sono righe. Le segnalazioni non raggruppate con priorità proposta vengono incluse fra i controlli candidati, inizialmente deselezionate. Validarle prima del trasferimento. La sintesi aggiunge INCIDENZA FILE (%), calcolata sui file distinti con almeno una riga ammissibile (non necessariamente macchine distinte).
-
-Per personalizzare le regole copia il JSON, modifica le espressioni regolari e selezionalo in Strumenti > Regole classificazione e priorita. Il percorso e il checksum sono registrati nei Metadati. I livelli ammessi per le regole sono Da verificare e Prioritaria. Nessuna modifica automatica del file condiviso.
+Per personalizzare le regole copia il JSON, modifica le espressioni regolari nella sezione `categorie` e selezionalo in Strumenti > Regole di classificazione. Il percorso e il checksum sono registrati nei Metadati. Nessuna modifica automatica del file condiviso.
 
 ## Estrazione e confronto
 

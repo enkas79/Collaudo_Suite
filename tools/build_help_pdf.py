@@ -32,7 +32,7 @@ OUTPUT = ROOT / "output" / "pdf" / "Guida_operativa_Collaudo_Suite.pdf"
 CHAPTERS = [
     ("Processo completo", "_workflow_html"),
     ("Analyzer anomalie", "_analyzer_html"),
-    ("Memoria, classificazione e priorità", "_memory_html"),
+    ("Memoria e classificazione", "_memory_html"),
     ("Creazione dei controlli", "_controls_html"),
     ("Checklist e MAP/JARVIS", "_checklist_html"),
     ("Salvataggio, PDF e risoluzione problemi", "_save_output_html"),

@@ -58,8 +58,7 @@ class AnalysisReport:
     review_rows: list[dict[str, Any]] = field(default_factory=list)
     memory_rows: list[dict[str, Any]] = field(default_factory=list)
     concept_rows: list[dict[str, Any]] = field(default_factory=list)
-    screening_rows: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def has_results(self) -> bool:
-        return bool(self.summary or self.detail or self.screening_rows)
+        return bool(self.summary or self.detail)

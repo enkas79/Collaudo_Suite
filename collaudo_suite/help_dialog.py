@@ -25,7 +25,7 @@ class SuiteHelpDialog(QDialog):
         self.tabs = QTabWidget()
         self.tabs.addTab(self._page(self._workflow_html()), "Processo completo")
         self.tabs.addTab(self._page(self._analyzer_html()), "Analyzer")
-        self.tabs.addTab(self._page(self._memory_html()), "Memoria e priorità")
+        self.tabs.addTab(self._page(self._memory_html()), "Memoria e classificazione")
         self.tabs.addTab(self._page(self._controls_html()), "Controlli")
         self.tabs.addTab(self._page(self._checklist_html()), "Checklist")
         self.tabs.addTab(self._page(self._save_output_html()), "Salvataggio e PDF")
@@ -74,7 +74,7 @@ class SuiteHelpDialog(QDialog):
         <ol>
           <li><span class="step">Apri Analyzer</span> e carica uno o più file Excel contenenti anomalie, segnalazioni o punti aperti.</li>
           <li>Configura il foglio e le colonne in Strumenti &gt; Origine dati e foglio Excel. Imposta il periodo storico nella schermata Analyzer e avvia l'analisi.</li>
-          <li>Esamina i gruppi e la scheda Da riesaminare; valida le associazioni e trasforma le anomalie rilevanti in controlli tecnici verificabili.</li>
+          <li>Esamina i gruppi nella tabella di sintesi; valida le associazioni e trasforma le anomalie rilevanti in controlli tecnici verificabili.</li>
           <li>Seleziona i controlli validi e usa <b>Invia alla Checklist</b>, oppure esportali in Excel per un uso successivo.</li>
           <li><span class="step">Apri Checklist</span>, compila l'intestazione e configura l'eventuale estrazione MAP.</li>
           <li>Genera l'anteprima: il programma unisce i controlli MAP e quelli importati da Analyzer. I MAP sono filtrati prima per codice commerciale e periodo, poi campionati casualmente.</li>
@@ -91,7 +91,7 @@ class SuiteHelpDialog(QDialog):
         <div class="ok"><b>Obiettivo:</b> trasformare le anomalie ricorrenti in verifiche preventive tracciabili durante i collaudi successivi.</div>
 
         <h2>Orientarsi nell'applicazione</h2>
-        <p>Dalla scheda Home si apre Analyzer o Checklist. Il menu <b>File</b> ripropone i comandi principali; <b>Strumenti &gt; Info file MAP</b> mostra i dati delle risorse locali; <b>Strumenti &gt; Origine dati e foglio Excel</b> configura le sorgenti Analyzer; <b>Strumenti &gt; Regole classificazione e priorita</b> seleziona le regole JSON. <b>Aiuto &gt; Guida</b> apre questo manuale. F1 apre la guida. Le icone della barra superiore mostrano il nome del comando al passaggio del mouse.</p>
+        <p>Dalla scheda Home si apre Analyzer o Checklist. Il menu <b>File</b> ripropone i comandi principali; <b>Strumenti &gt; Info file MAP</b> mostra i dati delle risorse locali; <b>Strumenti &gt; Origine dati e foglio Excel</b> configura le sorgenti Analyzer; <b>Strumenti &gt; Regole di classificazione</b> seleziona le regole JSON. <b>Aiuto &gt; Guida</b> apre questo manuale. F1 apre la guida. Le icone della barra superiore mostrano il nome del comando al passaggio del mouse.</p>
         """)
 
     @classmethod
@@ -135,14 +135,14 @@ class SuiteHelpDialog(QDialog):
         </table>
         <p>Una soglia maggiore tende a ridurre i falsi raggruppamenti, ma può perdere associazioni valide. Il minimo di occorrenze riguarda le righe, non il numero di macchine. Il motore Classico (senza ONNX) è disponibile per confronto o quando manca il modello; usa soglie proprie, stemming, limite n2 e max bucket, ma non il dizionario né la memoria. Fuzzy e Jaccard non sono modalità indipendenti nell'interfaccia.</p>
         <h2>4. Lettura ed esportazione</h2>
-        <p>Report testuale mostra avanzamento e sintesi; Grafico mostra i primi 20 gruppi per frequenza; Controlli per Checklist consente la revisione dei controlli. Consulta anche Memoria associazioni e Da riesaminare. Esporta report in Excel, CSV, TXT o Word. Excel conserva Sintesi, Dettaglio, Metadati e, se presenti, Memoria e Da riesaminare.</p>
+        <p>Report testuale mostra avanzamento e sintesi; Grafico mostra i primi 20 gruppi per frequenza; Controlli per Checklist consente la revisione dei controlli. Consulta anche Memoria associazioni. Esporta report in Excel, CSV, TXT, Word o PDF (anche in formato essenziale a 4 colonne). Excel conserva Sintesi, Dettaglio, Metadati e, se presenti, Concetti e Memoria.</p>
         <p>Nel report l'incidenza file (%) è il numero di file distinti del gruppo diviso per i file con almeno una riga ammissibile, non una percentuale di macchine necessariamente distinte. Il Dettaglio conserva il percorso, foglio, cella, testo originale e, in ONNX, testo normalizzato e punteggi. I Metadati registrano checksum e regole utilizzate; dictionary_rows_changed indica le righe effettivamente modificate dal dizionario.</p>
         """)
 
     @classmethod
     def _memory_html(cls) -> str:
         return cls._base("""
-        <h1>Memoria, classificazione e priorità</h1>
+        <h1>Memoria e classificazione</h1>
         <h2>1. Creare e gestire concetti validati</h2>
         <p>La memoria ONNX conserva concetti nominati e decisioni a coppie. Non addestra la rete neurale; riconosce le descrizioni originali ignorando maiuscole e spazi.</p>
         <ol>
@@ -156,27 +156,18 @@ class SuiteHelpDialog(QDialog):
         <p>Le conferme superano la soglia ma non i vincoli tecnici o i rifiuti già registrati. Ogni descrizione può appartenere a un solo concetto. Il minimo di occorrenze continua a valere. Il foglio Concetti mostra nomi, suggerimenti, testi e fonti; il foglio Memoria riporta le decisioni a coppie. Le nuove decisioni non alterano report già prodotti.</p>
         <p>Il database locale è <code>%LOCALAPPDATA%/CollaudoSuite/associations.sqlite3</code>. Esegui il backup a programma chiuso. L'aggiornamento mantiene le decisioni della 2.0. Disabilita Usa memoria associazioni validate per confrontare l'algoritmo senza memoria; ricerca keyword e motore classico non la utilizzano.</p>
         <hr class="pagebreak" />
-        <h2>2. Classificazione e priorità proposte</h2>
-        <p>Le regole incluse riconoscono categorie (meccanica, geometria/metrologia, elettrica, software/CNC, impianti, lubrificazione, sicurezza, documentazione e visione/laser). Una descrizione può appartenere a più categorie. Le categorie sono proposte, non diagnosi di causa.</p>
-        <table>
-          <tr><th>Livello</th><th>Interpretazione</th></tr>
-          <tr><td>Prioritaria</td><td>Un pattern esplicito suggerisce un'anomalia da valutare tempestivamente (es. movimento non comandato, emergenza non funzionante).</td></tr>
-          <tr><td>Da verificare</td><td>Il testo contiene indicatori da esaminare, es. interblocchi, collisioni, override, allarmi numerici o STOP NC.</td></tr>
-          <tr><td>Non determinata</td><td>Nessuna regola di priorità attivata. Non equivale a rischio basso o assenza di pericolo.</td></tr>
-        </table>
-        <p>Ogni segnalazione è classificata separatamente; un gruppo eredita le categorie presenti e il livello proposto più alto. Le evidenze indicano i termini intercettati, non una prova di causa o gravità.</p>
-        <div class="warn"><b>Importante:</b> la classificazione è uno screening lessicale configurabile, non una valutazione del rischio. Può produrre falsi positivi e falsi negativi. Non sostituisce i controlli di sicurezza previsti, i criteri di collaudo né l'approvazione tecnica.</div>
-        <h2>3. Righe da riesaminare e regole personalizzate</h2>
-        <p>La scheda Da riesaminare include tutte le righe non raggruppate e tutte quelle con indicatori di attenzione. Filtra per Prioritarie, Da verificare o Non raggruppate. La ricerca keyword mostra solo le corrispondenze con indicatori. Leggi la descrizione e la fonte prima di decidere.</p>
-        <p>Le segnalazioni non raggruppate con priorità proposta diversa da Non determinata sono disponibili come controlli aggiuntivi, inizialmente deselezionati, in Controlli per Checklist. Selezionale solo dopo validazione. Le altre righe restano consultabili nel report e nella memoria.</p>
-        <p>Per modificare le categorie o i criteri di attenzione, crea una copia di <code>collaudo_suite/assets/Regole_classificazione.json</code> (schema 1). Modifica le espressioni regolari nelle sezioni categorie e priorita; i livelli ammessi sono Prioritaria e Da verificare. Apri Strumenti &gt; Regole classificazione e priorita, seleziona il JSON e salva. Il pulsante Usa regole incluse ripristina il default. Il file e il relativo checksum sono registrati nel report.</p>
+        <h2>2. Classificazione per categorie e regole personalizzate</h2>
+        <p>Le regole incluse riconoscono categorie tecniche (meccanica, geometria/metrologia, elettrica, software/CNC, impianti, lubrificazione, sicurezza, documentazione e visione/laser). Una descrizione può appartenere a più categorie. Le categorie sono proposte, non diagnosi di causa.</p>
+        <p>Ogni segnalazione è classificata separatamente e un gruppo eredita le categorie presenti tra i suoi membri.</p>
+        <div class="warn"><b>Importante:</b> la classificazione è uno screening lessicale configurabile, non una valutazione tecnica o del rischio. Può produrre falsi positivi e falsi negativi e non sostituisce i controlli previsti né l'approvazione tecnica.</div>
+        <p>Per modificare le categorie, crea una copia di <code>collaudo_suite/assets/Regole_classificazione.json</code> (schema 1) e modifica le espressioni regolari nella sezione <code>categorie</code>. Apri Strumenti &gt; Regole di classificazione, seleziona il JSON e salva. Il pulsante Usa regole incluse ripristina il default. Il file e il relativo checksum sono registrati nel report.</p>
         """)
 
     @classmethod
     def _controls_html(cls) -> str:
         return cls._base("""
         <h1>Creazione dei controlli per la Checklist</h1>
-        <p>Dopo l'analisi, il programma propone un testo di controllo per i gruppi selezionabili e per le righe singole con indicatori di attenzione (inizialmente deselezionate). Il testo e una bozza da validare, non una diagnosi automatica.</p>
+        <p>Dopo l'analisi, il programma propone un testo di controllo per i gruppi selezionabili. Il testo è una bozza da validare, non una diagnosi automatica.</p>
         <h2>Come procedere</h2>
         <ol>
           <li>Apri la scheda <b>Controlli per Checklist</b>.</li>

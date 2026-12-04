@@ -259,7 +259,7 @@ def test_owner_aggregation_single_multiple_and_exports(tmp_path: Path) -> None:
     assert len(report.summary) == 1
     assert report.summary[0]["RESPONSABILE"] == "Mario Rossi (3), Luigi Bianchi (1)"
     assert "CATEGORIA PROPOSTA" in report.summary[0]
-    assert "PRIORITA PROPOSTA" in report.summary[0]
+    assert "PRIORITA PROPOSTA" not in report.summary[0]
 
     xlsx_out = tmp_path / "report.xlsx"
     export_report(report, str(xlsx_out), "Excel (*.xlsx)")
@@ -267,6 +267,8 @@ def test_owner_aggregation_single_multiple_and_exports(tmp_path: Path) -> None:
     try:
         headers = [cell.value for cell in next(wb["Sintesi"].iter_rows(min_row=1, max_row=1))]
         assert "RESPONSABILE" in headers
+        assert "PRIORITA PROPOSTA" not in headers
+        assert "Da riesaminare" not in wb.sheetnames
     finally:
         wb.close()
 
@@ -289,7 +291,6 @@ def test_pdf_standard_and_essential_four_columns_wrapping(tmp_path: Path) -> Non
                 "DATA PIU RECENTE": "2026-07-15",
                 "RESPONSABILE": many_owners,
                 "CATEGORIA PROPOSTA": "Idraulica",
-                "PRIORITA PROPOSTA": "Da verificare",
                 "CODICI_TECNICI": "E32.0",
             },
             {
@@ -302,19 +303,8 @@ def test_pdf_standard_and_essential_four_columns_wrapping(tmp_path: Path) -> Non
                 "DATA PIU RECENTE": "2026-07-10",
                 "RESPONSABILE": "",
                 "CATEGORIA PROPOSTA": "Sensori",
-                "PRIORITA PROPOSTA": "Non determinata",
                 "CODICI_TECNICI": "",
             },
-        ],
-        screening_rows=[
-            {
-                "PRIORITA PROPOSTA": "Prioritaria",
-                "CATEGORIA PROPOSTA": "Sicurezza",
-                "TESTO_ORIGINALE": "Emergenza non funzionante",
-                "EVIDENZA PRIORITA": "Emergenza",
-                "FILE": "a.xlsx",
-                "CELLA": "B14",
-            }
         ],
         metadata={"created_at": "2026-12-04 13:30:00", "files_count": 4, "records_read": 17, "groups": 2},
     )
@@ -326,7 +316,8 @@ def test_pdf_standard_and_essential_four_columns_wrapping(tmp_path: Path) -> Non
     assert "RESPONSABILE" in std_text
     assert "Mario Rossi (5)" in std_text
     assert "Marco Esposito (1)" in std_text
-    assert "Da riesaminare" in std_text
+    assert "PRIORITA" not in std_text
+    assert "Da riesaminare" not in std_text
 
     ess_pdf = tmp_path / "essenziale.pdf"
     export_report(report, str(ess_pdf), "PDF essenziale (*.pdf)")
@@ -345,7 +336,6 @@ def test_pdf_standard_and_essential_four_columns_wrapping(tmp_path: Path) -> Non
     meta_report = AnalysisReport(
         mode="no_keywords",
         summary=report.summary,
-        screening_rows=report.screening_rows,
         metadata={**report.metadata, "pdf_mode": "essential"},
     )
     meta_pdf = tmp_path / "meta_essenziale.pdf"
@@ -380,7 +370,6 @@ def test_essential_four_columns_across_all_formats(tmp_path: Path) -> None:
                 "DATA PIU RECENTE": "2026-07-15",
                 "RESPONSABILE": "Mario Rossi (3), Luigi Bianchi (1)",
                 "CATEGORIA PROPOSTA": "Idraulica",
-                "PRIORITA PROPOSTA": "Da verificare",
                 "CODICI_TECNICI": "E32.0",
             },
             {
@@ -393,12 +382,10 @@ def test_essential_four_columns_across_all_formats(tmp_path: Path) -> None:
                 "DATA PIU RECENTE": "",
                 "RESPONSABILE": "",
                 "CATEGORIA PROPOSTA": "Sensori",
-                "PRIORITA PROPOSTA": "Non determinata",
                 "CODICI_TECNICI": "",
             },
         ],
         detail=[{"ID_GRUPPO": 1, "FILE": "a.xlsx"}],
-        screening_rows=[{"PRIORITA PROPOSTA": "Prioritaria", "TESTO_ORIGINALE": "Emergenza"}],
         metadata={"created_at": "2026-12-04 13:40:00", "files_count": 2, "records_read": 6, "groups": 2},
     )
 

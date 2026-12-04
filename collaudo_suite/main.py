@@ -245,7 +245,7 @@ class SuiteMainWindow(QMainWindow):
         source_action = QAction("Origine dati e foglio Excel...", self)
         source_action.triggered.connect(self.analyzer.show_source_settings)
         tools_menu.addAction(source_action)
-        classification_action = QAction("Regole classificazione e priorita...", self)
+        classification_action = QAction("Regole di classificazione...", self)
         classification_action.triggered.connect(self.analyzer.show_classification_settings)
         tools_menu.addAction(classification_action)
 

@@ -67,7 +67,7 @@ class SuiteGuiTests(unittest.TestCase):
         from PySide6.QtWidgets import QDialog
         entries = self._menu_titles("Strumenti")
         self.assertIn("Origine dati e foglio Excel...", entries)
-        self.assertIn("Regole classificazione e priorita...", entries)
+        self.assertIn("Regole di classificazione...", entries)
         a = self.window.analyzer
         self.assertIs(a.txt_start.window(), a.source_dialog)
         self.assertIs(a.txt_sheet.window(), a.source_dialog)
@@ -79,20 +79,13 @@ class SuiteGuiTests(unittest.TestCase):
             a.show_source_settings()
         self.assertEqual(a.txt_start.text(), before)
 
-    def test_review_candidates_not_preselected(self):
-        from PySide6.QtCore import Qt
-
-        from collaudo_suite.analyzer.models import AnalysisReport
+    def test_controls_table_has_no_priority_column_and_no_review_tab(self):
         a = self.window.analyzer
-        row = {"GRUPPO":"Non raggruppata", "PRIORITA PROPOSTA":"Prioritaria", "CATEGORIA PROPOSTA":"Sicurezza", "TESTO_ORIGINALE":"Emergenza non funzionante", "DATA":"N/D", "FILE":"test.xlsx", "FOGLIO":"Punti Aperti", "CELLA":"B14", "EVIDENZA PRIORITA":"Emergenza non funzionante"}
-        report = AnalysisReport(mode="no_keywords", screening_rows=[row])
-        a.analysis_report = report
-        a._populate_review_table()
-        a._populate_controls_table(report)
-        self.assertEqual(a.review_table.rowCount(), 1)
-        self.assertEqual(a.controls_table.rowCount(), 1)
-        self.assertEqual(a.controls_table.item(0,0).checkState(), Qt.CheckState.Unchecked)
-        self.assertFalse(a.selected_controls())
+        self.assertFalse(hasattr(a, "review_table"))
+        self.assertEqual(a.controls_table.columnCount(), 8)
+        headers = [a.controls_table.horizontalHeaderItem(i).text() for i in range(a.controls_table.columnCount())]
+        self.assertNotIn("Priorita proposta", headers)
+        self.assertNotIn("Da riesaminare", [a.tabs.tabText(i) for i in range(a.tabs.count())])
 
     def test_file_menu_mirrors_toolbar_commands(self):
         entries = self._menu_titles("File")

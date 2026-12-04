@@ -311,12 +311,12 @@ class AnalyzerWindow(QMainWindow):
 
         controls_tab = QWidget()
         controls_tab_layout = QVBoxLayout(controls_tab)
-        intro = QLabel("Verifica e modifica il testo operativo. Le segnalazioni non raggruppate con indicatori di attenzione sono proposte non selezionate: validale prima di inviarle alla Checklist.")
+        intro = QLabel("Verifica e modifica il testo operativo prima di inviarlo alla Checklist.")
         intro.setWordWrap(True)
         controls_tab_layout.addWidget(intro)
-        self.controls_table = QTableWidget(0, 9)
+        self.controls_table = QTableWidget(0, 8)
         self.controls_table.setHorizontalHeaderLabels(
-            ["Usa", "Anomalia originale", "Controllo da eseguire", "Occ.", "Data", "Macchina", "Categoria", "Ticket", "Priorita proposta"]
+            ["Usa", "Anomalia originale", "Controllo da eseguire", "Occ.", "Data", "Macchina", "Categoria", "Ticket"]
         )
         self.controls_table.verticalHeader().setVisible(False)
         self.controls_table.setWordWrap(True)
@@ -325,7 +325,7 @@ class AnalyzerWindow(QMainWindow):
         header_view.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header_view.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         header_view.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
-        for col in (3, 4, 5, 6, 7, 8):
+        for col in (3, 4, 5, 6, 7):
             header_view.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         controls_tab_layout.addWidget(self.controls_table, 1)
 
@@ -345,28 +345,6 @@ class AnalyzerWindow(QMainWindow):
         self.tabs.addTab(controls_tab, "Controlli per Checklist")
         self.memory_panel = MemoryPanel(self)
         self.tabs.addTab(self.memory_panel, "Memoria associazioni")
-        review_tab = QWidget()
-        review_layout = QVBoxLayout(review_tab)
-        review_info = QLabel("Segnalazioni con indicatori di attenzione e righe non raggruppate. La priorita e una proposta, non un giudizio di sicurezza. Verificare sempre la fonte.")
-        review_info.setWordWrap(True)
-        review_layout.addWidget(review_info)
-        self.review_filter = QComboBox()
-        for label, value in (("Tutte da riesaminare", "all"), ("Prioritarie", "Prioritaria"), ("Da verificare", "Da verificare"), ("Non raggruppate", "ungrouped")):
-            self.review_filter.addItem(label, value)
-        enable_styled_combo_popup(self.review_filter)
-        review_layout.addWidget(self.review_filter)
-        self.review_table = QTableWidget(0, 6)
-        self.review_table.setHorizontalHeaderLabels(["Priorita proposta", "Categoria", "Descrizione", "Evidenza", "Fonte", "Gruppo"])
-        self.review_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.review_table.setWordWrap(True)
-        self.review_table.verticalHeader().setVisible(False)
-        for col in (0, 1, 4, 5):
-            self.review_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
-        for col in (2, 3):
-            self.review_table.horizontalHeader().setSectionResizeMode(col, QHeaderView.ResizeMode.Stretch)
-        review_layout.addWidget(self.review_table, 1)
-        self.review_filter.currentIndexChanged.connect(self._populate_review_table)
-        self.tabs.addTab(review_tab, "Da riesaminare")
         content_layout.addWidget(self.tabs, 1)
 
         status = QFrame()
@@ -470,10 +448,10 @@ class AnalyzerWindow(QMainWindow):
             QMessageBox.information(self, "Analisi in corso", "Terminare l'analisi prima di modificare le regole.")
             return
         dialog = QDialog(self)
-        dialog.setWindowTitle("Regole di classificazione e priorita")
+        dialog.setWindowTitle("Regole di classificazione")
         dialog.setMinimumWidth(520)
         layout = QVBoxLayout(dialog)
-        label = QLabel("Regole JSON per categorie e priorita proposte. Vuoto = regole incluse. Non sostituiscono la valutazione tecnica.")
+        label = QLabel("Regole JSON per le categorie tecniche proposte. Vuoto = regole incluse. Non sostituiscono la valutazione tecnica.")
         label.setWordWrap(True)
         layout.addWidget(label)
         path = self._line_edit(self.classification_path, str(SEED_RULES))
@@ -755,7 +733,6 @@ class AnalyzerWindow(QMainWindow):
         self.btn_send_controls.setEnabled(False)
         self.analysis_report = None
         self.memory_panel.set_report(None)
-        self.review_table.setRowCount(0)
         self.memory_panel.set_busy(True)
         self.txt_out.clear()
         self.controls_table.setRowCount(0)
@@ -816,7 +793,6 @@ class AnalyzerWindow(QMainWindow):
         self.analysis_report = report
         self._analysis_ended()
         self.memory_panel.set_report(report)
-        self._populate_review_table()
         self._refresh_model()
         self._refresh_dictionary()
         if report.mode == "cancelled":
@@ -831,22 +807,6 @@ class AnalyzerWindow(QMainWindow):
         if self.controls_table.rowCount():
             self.btn_send_controls.setEnabled(True)
             self.tabs.setCurrentIndex(2)
-
-    def _populate_review_table(self, *_):
-        rows = self.analysis_report.screening_rows if self.analysis_report else []
-        mode = self.review_filter.currentData()
-        if mode == "ungrouped":
-            rows = [r for r in rows if r["GRUPPO"] == "Non raggruppata"]
-        elif mode != "all":
-            rows = [r for r in rows if r["PRIORITA PROPOSTA"] == mode]
-        self.review_table.setRowCount(len(rows))
-        for i, row in enumerate(rows):
-            values = (row["PRIORITA PROPOSTA"], row["CATEGORIA PROPOSTA"], row["TESTO_ORIGINALE"], row["EVIDENZA PRIORITA"], f'{row["FILE"]} | {row["FOGLIO"]} | {row["CELLA"]}', row["GRUPPO"])
-            for j, value in enumerate(values):
-                item = QTableWidgetItem(str(value))
-                item.setToolTip(str(value))
-                self.review_table.setItem(i, j, item)
-        self.review_table.resizeRowsToContents()
 
     def _analysis_ended(self) -> None:
         self.btn_analyze.setEnabled(True)
@@ -895,49 +855,37 @@ class AnalyzerWindow(QMainWindow):
 
     def _populate_controls_table(self, report: AnalysisReport) -> None:
         rows = []
-        def category(row):
+
+        def category(row: dict[str, object]) -> str:
             parts = [str(row.get("CATEGORIA PROPOSTA", "")), str(row.get("CODICI_TECNICI", ""))]
             return " | ".join(p for p in parts if p and p != "Non classificata")
+
         if report.mode == "no_keywords":
             for row in report.summary:
-                rows.append((str(row.get("CONCETTO PRINCIPALE DEL GRUPPO", "")),
-                    int(row.get("NUMERO DI OCCORRENZE", 1) or 1), str(row.get("DATA PIU RECENTE", "")),
-                    category(row), str(row.get("PRIORITA PROPOSTA", "")), True, ""))
-            # Include flagged ungrouped rows as optional candidates, never preselected.
-            # Repeated identical descriptions remain one candidate with an exact count.
-            from .memory import key
-            pending = {}
-            for row in report.screening_rows:
-                if row["GRUPPO"] != "Non raggruppata" or row["PRIORITA PROPOSTA"] == "Non determinata":
-                    continue
-                k = key(row["TESTO_ORIGINALE"])
-                if k not in pending:
-                    pending[k] = [row, 0, []]
-                pending[k][1] += 1
-                pending[k][2].append(f'{row["FILE"]} | {row["FOGLIO"]} | {row["CELLA"]}')
-                if row["DATA"] != "N/D" and (pending[k][0]["DATA"] == "N/D" or row["DATA"] > pending[k][0]["DATA"]):
-                    pending[k][0] = row
-            for row, count, sources in pending.values():
-                rows.append((row["TESTO_ORIGINALE"], count, row["DATA"], category(row),
-                    row["PRIORITA PROPOSTA"], False, "\n".join(sources)))
+                rows.append((
+                    str(row.get("CONCETTO PRINCIPALE DEL GRUPPO", "")),
+                    int(row.get("NUMERO DI OCCORRENZE", 1) or 1),
+                    str(row.get("DATA PIU RECENTE", "")),
+                    category(row),
+                ))
         elif report.mode == "with_keywords":
             for row in report.summary:
-                rows.append((str(row.get("TESTO TROVATO", "")), 1, str(row.get("DATA", "")),
-                    category(row), str(row.get("PRIORITA PROPOSTA", "")), True, ""))
+                rows.append((
+                    str(row.get("TESTO TROVATO", "")),
+                    1,
+                    str(row.get("DATA", "")),
+                    category(row),
+                ))
 
         self.controls_table.setRowCount(len(rows))
-        for index, (original, occurrences, latest_date, technical_codes, priority, checked, source) in enumerate(rows):
+        for index, (original, occurrences, latest_date, technical_codes) in enumerate(rows):
             use_item = QTableWidgetItem("")
             use_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
-            use_item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
-            if not checked:
-                use_item.setToolTip("Candidato non raggruppato: validare prima di selezionarlo.")
+            use_item.setCheckState(Qt.CheckState.Checked)
             self.controls_table.setItem(index, 0, use_item)
 
             original_item = QTableWidgetItem(original)
             original_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-            if source:
-                original_item.setToolTip(source)
             self.controls_table.setItem(index, 1, original_item)
             self.controls_table.setItem(index, 2, QTableWidgetItem(self._suggest_control(original)))
 
@@ -947,9 +895,6 @@ class AnalyzerWindow(QMainWindow):
             self.controls_table.setItem(index, 4, QTableWidgetItem(latest_date))
             self.controls_table.setItem(index, 5, QTableWidgetItem(""))
             self.controls_table.setItem(index, 6, QTableWidgetItem(technical_codes))
-            priority_item = QTableWidgetItem(priority or "Non determinata")
-            priority_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
-            self.controls_table.setItem(index, 8, priority_item)
             self.controls_table.setItem(index, 7, QTableWidgetItem(""))
         self.controls_table.resizeRowsToContents()
 
@@ -1015,7 +960,7 @@ class AnalyzerWindow(QMainWindow):
         radio_full = QRadioButton("Report completo")
         radio_full.setChecked(not default_essential)
         desc_full = QLabel(
-            "   Tutte le colonne, KPI, grafico, dettaglio, righe da riesaminare e metadati."
+            "   Tutte le colonne, KPI, grafico, dettaglio e metadati."
         )
         desc_full.setWordWrap(True)
 

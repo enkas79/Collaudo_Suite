@@ -37,15 +37,5 @@
       "categoria": "Visione / laser",
       "pattern": "\\b(?:fotocamer\\w*|bollin\\w*|lastr\\w* acquisit\\w*|laser|telecamer\\w*)\\b"
     }
-  ],
-  "priorita": [
-    {
-      "livello": "Prioritaria",
-      "pattern": "\\b(?:movimento\\s+(?:non comandato|inatteso|imprevisto)|(?:assi?|macchina)\\s+(?:si muov\\w*|moviment\\w*)\\s+(?:anche\\s+)?(?:con|a)\\s+override\\s*(?:=\\s*)?0|(?:emergenz\\w*|interblocc\\w*|barrier\\w*|uomo morto)\\s+(?:non\\s+(?:funzion\\w*|intervien\\w*|blocca\\w*)|guast\\w*|esclus\\w*)|(?:prosegue|continua)\\s+(?:il\\s+)?(?:ciclo|lavorazione)\\s+(?:nonostante|con)\\s+(?:l[’\\']?\\s*)?allarme)\\b"
-    },
-    {
-      "livello": "Da verificare",
-      "pattern": "\\b(?:emergenz\\w*|interblocc\\w*|barrier\\w*|uomo morto|sicurezza|fine.?corsa|override|stop\\s+nc|allarm\\w*\\s*[:#-]?\\s*\\d{4,}|collision\\w*|interferenz\\w*)\\b"
-    }
   ]
 }
