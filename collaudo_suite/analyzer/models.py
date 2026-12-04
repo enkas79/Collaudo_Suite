@@ -28,6 +28,16 @@ class AnalysisParams:
     memory_path: str = ""
     use_memory: bool = True
     classification_path: str = ""
+    # Parametri motore AI ibrido (OpenVINO + LLM locale)
+    ai_mode: str = "IBRIDA"  # VELOCE | IBRIDA | APPROFONDITA
+    embedding_model: str = "qwen3_embedding_0_6b"
+    llm_model: str = "qwen3_4b_int4"
+    llm_enabled: bool = True
+    ai_device: str = "AUTO"  # AUTO | CPU | GPU | NPU
+    ai_threads: int = 4
+    ai_class_threshold: int = 70
+    ai_use_cache: bool = True
+    llm_model_dir: str = ""
 
 
 @dataclass(slots=True)

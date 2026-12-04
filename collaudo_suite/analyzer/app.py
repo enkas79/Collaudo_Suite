@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import textwrap
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import ClassVar
 
+import psutil
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, QThread, Signal
+from PySide6.QtCore import QObject, QSettings, QStandardPaths, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -43,11 +46,31 @@ from PySide6.QtWidgets import (
 from ..control_exchange import ExternalControl
 from ..pdf_viewer import show_guide_pdf
 from ..styles import ANALYZER_QSS, enable_styled_combo_popup
+from .ai_engine.benchmark import run_benchmark_suite
+from .ai_engine.config import load_ai_config, save_ai_config
 from .exporters import export_report
 from .memory_ui import MemoryPanel
 from .models import AnalysisParams, AnalysisReport
 from .semantic import MODEL_FILE, SEED, TechnicalDictionary, default_model_dir
 from .worker import AnalysisWorker
+
+
+class BenchmarkWorker(QObject):
+    """Esegue il benchmark hardware/modelli AI fuori dal thread GUI."""
+
+    finished = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, ai_config) -> None:
+        super().__init__()
+        self.ai_config = ai_config
+
+    def run(self) -> None:
+        try:
+            res = run_benchmark_suite(self.ai_config, use_cache=False)
+            self.finished.emit(res)
+        except Exception as exc:
+            self.failed.emit(str(exc))
 
 
 class ReportExportWorker(QObject):
@@ -83,8 +106,13 @@ class AnalyzerWindow(QMainWindow):
         self.worker: AnalysisWorker | None = None
         self._export_thread: QThread | None = None
         self._export_worker: ReportExportWorker | None = None
+        self._bench_thread: QThread | None = None
+        self._bench_worker: BenchmarkWorker | None = None
         self._last_dir: str = ""
         self.canvas: FigureCanvasQTAgg | None = None
+        self.ai_config = load_ai_config()
+        self._process = psutil.Process(os.getpid())
+        self._analysis_start_ts: float | None = None
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -215,6 +243,7 @@ class AnalyzerWindow(QMainWindow):
         controls_layout.addWidget(self._section_label("ANALISI AVANZATA"))
         self.combo_algo = QComboBox()
         self.combo_algo.addItem("Semantico ONNX - consigliato", "semantico")
+        self.combo_algo.addItem("AI Ibrido (OpenVINO + LLM)", "ibrido")
         self.combo_algo.addItem("Classico (senza ONNX)", "combinato")
         enable_styled_combo_popup(self.combo_algo)
         controls_layout.addWidget(self.combo_algo)
@@ -240,12 +269,83 @@ class AnalyzerWindow(QMainWindow):
         self.lbl_dictionary.setWordWrap(True)
         self.chk_memory = QCheckBox("Usa memoria associazioni validate")
         self.chk_memory.setChecked(True)
-        self.chk_memory.setToolTip("Solo raggruppamento ONNX; non ricerca keyword. Disattiva per confronto senza memoria.")
-        self._semantic_widgets = (self.txt_model, self.btn_model, self.btn_auto_model, self.lbl_model, self.txt_dictionary,
-                                  self.btn_dictionary, self.btn_default_dictionary, self.lbl_dictionary, self.chk_memory)
+        self.chk_memory.setToolTip("Solo raggruppamento semantico/ibrido; non ricerca keyword.")
+        self._onnx_only_widgets = (self.txt_model, self.btn_model, self.btn_auto_model, self.lbl_model)
+        self._semantic_widgets = (
+            self.txt_model,
+            self.btn_model,
+            self.btn_auto_model,
+            self.lbl_model,
+            self.txt_dictionary,
+            self.btn_dictionary,
+            self.btn_default_dictionary,
+            self.lbl_dictionary,
+            self.chk_memory,
+        )
         for widget in self._semantic_widgets:
             controls_layout.addWidget(widget)
         self.txt_dictionary.editingFinished.connect(self._refresh_dictionary)
+
+        # Sezione dedicata: Configurazione motore AI ibrida OpenVINO
+        self.ai_config_widget = QWidget()
+        ai_layout = QVBoxLayout(self.ai_config_widget)
+        ai_layout.setContentsMargins(0, 4, 0, 0)
+        ai_layout.setSpacing(6)
+        ai_layout.addWidget(self._section_label("CONFIGURAZIONE MOTORE AI"))
+
+        ai_layout.addWidget(QLabel("Modalita operativa"))
+        self.combo_ai_mode = QComboBox()
+        self.combo_ai_mode.addItem("VELOCE (solo embedding)", "VELOCE")
+        self.combo_ai_mode.addItem("IBRIDA (predefinita)", "IBRIDA")
+        self.combo_ai_mode.addItem("APPROFONDITA (LLM esteso)", "APPROFONDITA")
+        enable_styled_combo_popup(self.combo_ai_mode)
+        ai_layout.addWidget(self.combo_ai_mode)
+
+        ai_layout.addWidget(QLabel("Modello embedding"))
+        self.combo_embedding_model = QComboBox()
+        for emb_id, spec in self.ai_config.embedding_models.items():
+            self.combo_embedding_model.addItem(f"{spec.display_name} [{spec.license}]", emb_id)
+        enable_styled_combo_popup(self.combo_embedding_model)
+        self.combo_embedding_model.activated.connect(self._on_embedding_model_picked)
+        self.combo_embedding_model.currentIndexChanged.connect(self._refresh_ai_status)
+        ai_layout.addWidget(self.combo_embedding_model)
+
+        self.chk_llm_enabled = QCheckBox("Attiva LLM locale (OpenVINO GenAI)")
+        self.chk_llm_enabled.setChecked(True)
+        self.chk_llm_enabled.toggled.connect(self._refresh_ai_status)
+        ai_layout.addWidget(self.chk_llm_enabled)
+
+        ai_layout.addWidget(QLabel("Modello LLM"))
+        self.combo_llm_model = QComboBox()
+        for llm_id, spec in self.ai_config.llm_models.items():
+            self.combo_llm_model.addItem(f"{spec.display_name} [{spec.license}]", llm_id)
+        enable_styled_combo_popup(self.combo_llm_model)
+        self.combo_llm_model.currentIndexChanged.connect(self._refresh_ai_status)
+        ai_layout.addWidget(self.combo_llm_model)
+
+        ai_grid = QGridLayout()
+        ai_grid.addWidget(QLabel("Dispositivo"), 0, 0)
+        ai_grid.addWidget(QLabel("Thread"), 0, 1)
+        ai_grid.addWidget(QLabel("Soglia AI"), 0, 2)
+        self.combo_ai_device = QComboBox()
+        for dev in ("AUTO", "CPU", "GPU", "NPU"):
+            self.combo_ai_device.addItem(dev, dev)
+        enable_styled_combo_popup(self.combo_ai_device)
+        self.spin_ai_threads = self._spinbox(1, 16, 4)
+        self.spin_ai_class_thresh = self._spinbox(0, 100, 70)
+        ai_grid.addWidget(self.combo_ai_device, 1, 0)
+        ai_grid.addWidget(self.spin_ai_threads, 1, 1)
+        ai_grid.addWidget(self.spin_ai_class_thresh, 1, 2)
+        ai_layout.addLayout(ai_grid)
+
+        self.lbl_ai_status = QLabel("")
+        self.lbl_ai_status.setWordWrap(True)
+        ai_layout.addWidget(self.lbl_ai_status)
+
+        self.btn_benchmark_ai = QPushButton("Benchmark AI (CPU / GPU / NPU)")
+        self.btn_benchmark_ai.clicked.connect(self.run_ai_benchmark)
+        ai_layout.addWidget(self.btn_benchmark_ai)
+        controls_layout.addWidget(self.ai_config_widget)
 
         self.advanced_widget = QWidget()
         advanced = QGridLayout(self.advanced_widget)
@@ -351,10 +451,14 @@ class AnalyzerWindow(QMainWindow):
         status_layout = QHBoxLayout(status)
         status_layout.setContentsMargins(8, 5, 8, 5)
         self.lbl_status = QLabel("Pronto.")
+        self.lbl_elapsed = QLabel("0.0 s")
+        self.lbl_ram = QLabel("")
         self.pbar = QProgressBar()
-        self.pbar.setTextVisible(False)
-        self.pbar.setFixedHeight(10)
+        self.pbar.setTextVisible(True)
+        self.pbar.setFixedHeight(14)
         status_layout.addWidget(self.lbl_status, 1)
+        status_layout.addWidget(self.lbl_elapsed)
+        status_layout.addWidget(self.lbl_ram)
         status_layout.addWidget(self.pbar)
         content_layout.addWidget(status)
 
@@ -365,8 +469,14 @@ class AnalyzerWindow(QMainWindow):
         self._toggle_semantic_fields()
         self._refresh_model()
         self._refresh_dictionary()
+        self._refresh_ai_status()
         self._refresh_source_summary()
         self._sync_search_profile()
+        self._update_telemetry()
+        self._telemetry_timer = QTimer(self)
+        self._telemetry_timer.setInterval(1500)
+        self._telemetry_timer.timeout.connect(self._update_telemetry)
+        self._telemetry_timer.start()
         self.combo_profile.activated.connect(self._apply_search_profile)
         for spin in self._profile_spins():
             spin.valueChanged.connect(self._sync_search_profile)
@@ -504,15 +614,21 @@ class AnalyzerWindow(QMainWindow):
         "restrittivo": (80, 85, 3),
     }
 
-    def _semantic_selected(self):
+    def _semantic_selected(self) -> bool:
         return self.combo_algo.currentData() == "semantico"
+
+    def _hybrid_selected(self) -> bool:
+        return self.combo_algo.currentData() == "ibrido"
+
+    def _vector_engine_selected(self) -> bool:
+        return self.combo_algo.currentData() in {"semantico", "ibrido"}
 
     def _profile_spins(self) -> tuple[QSpinBox, ...]:
         return (self.spin_keyword_threshold, self.spin_thresh, self.spin_occ,
                 self.spin_exhaustive, self.spin_bucket)
 
     def _profiles(self):
-        return self._SEMANTIC_PROFILES if self._semantic_selected() else self._CLASSIC_PROFILES
+        return self._SEMANTIC_PROFILES if self._vector_engine_selected() else self._CLASSIC_PROFILES
 
     def _apply_search_profile(self, index: int) -> None:
         values = self._profiles().get(self.combo_profile.itemData(index))
@@ -520,35 +636,161 @@ class AnalyzerWindow(QMainWindow):
             return
         for spin, value in zip(self._profile_spins(), values, strict=False):
             spin.setValue(value)
-        self.chk_stem.setChecked(not self._semantic_selected())
+        self.chk_stem.setChecked(not self._vector_engine_selected())
         self._sync_search_profile()
 
     def _sync_search_profile(self, *_args: object) -> None:
         values = tuple(spin.value() for spin in self._profile_spins())
-        if self._semantic_selected():
+        if self._vector_engine_selected():
             values = values[:3]
         key = next((name for name, preset in self._profiles().items() if preset == values), "custom")
-        if not self._semantic_selected() and not self.chk_stem.isChecked():
+        if not self._vector_engine_selected() and not self.chk_stem.isChecked():
             key = "custom"
         self.combo_profile.setCurrentIndex(self.combo_profile.findData(key))
 
     def _engine_changed(self, *_args):
         self._toggle_semantic_fields()
-        if self._semantic_selected():
+        if self._vector_engine_selected():
             self._restore_semantic_profile()
         else:
             self._store_semantic_profile()
             self._apply_search_profile(self.combo_profile.findData("bilanciato"))
         self._sync_search_profile()
+        self._refresh_ai_status()
 
     def _toggle_semantic_fields(self, *_args) -> None:
-        enabled = self._semantic_selected()
+        vector_on = self._vector_engine_selected()
+        onnx_on = self._semantic_selected()
+        hybrid_on = self._hybrid_selected()
         for widget in self._semantic_widgets:
-            widget.setVisible(enabled)
-        self.chk_stem.setVisible(not enabled)
-        self.advanced_widget.setVisible(not enabled)
-        if enabled:
+            widget.setVisible(vector_on)
+        for widget in self._onnx_only_widgets:
+            widget.setVisible(onnx_on)
+        self.ai_config_widget.setVisible(hybrid_on)
+        self.chk_stem.setVisible(not vector_on)
+        self.advanced_widget.setVisible(not vector_on)
+        if vector_on:
             self.chk_stem.setChecked(False)
+
+    def _on_embedding_model_picked(self, *_args) -> None:
+        emb_id = str(self.combo_embedding_model.currentData() or "")
+        if emb_id in self.ai_config.embedding_models:
+            calibrated = self.ai_config.embedding_models[emb_id].calibrated_threshold
+            self.spin_thresh.setValue(calibrated)
+        self._refresh_ai_status()
+
+    def _refresh_ai_status(self, *_args) -> None:
+        emb_id = str(self.combo_embedding_model.currentData() or self.ai_config.embedding_model)
+        llm_id = str(self.combo_llm_model.currentData() or self.ai_config.llm_model)
+        llm_on = self.chk_llm_enabled.isChecked()
+        self.combo_llm_model.setEnabled(llm_on)
+        try:
+            emb_spec = self.ai_config.get_embedding_spec(emb_id)
+            emb_dir = self.ai_config.resolve_embedding_dir(emb_id, self.txt_model.text().strip())
+            if emb_spec.backend == "onnx":
+                emb_ok = (emb_dir / MODEL_FILE).is_file() and (emb_dir / "tokenizer.json").is_file()
+            else:
+                emb_ok = (emb_dir / "openvino_model.xml").is_file() and (emb_dir / "openvino_model.bin").is_file()
+            emb_txt = f"Emb OK ({emb_spec.calibrated_threshold}%)" if emb_ok else f"Emb assente ({emb_dir.name})"
+
+            if not llm_on:
+                llm_txt = "LLM disattivato"
+            else:
+                llm_dir = self.ai_config.resolve_llm_dir(llm_id)
+                llm_ok = (llm_dir / "openvino_model.xml").is_file() and (llm_dir / "openvino_model.bin").is_file()
+                llm_txt = "LLM pronto" if llm_ok else f"LLM non scaricato ({llm_dir.name})"
+            self.lbl_ai_status.setText(f"{emb_txt} | {llm_txt}")
+        except Exception as exc:
+            self.lbl_ai_status.setText(f"Stato AI: {exc}")
+
+    def _update_telemetry(self) -> None:
+        try:
+            ram_mb = self._process.memory_info().rss / (1024 * 1024)
+            sys_avail_gb = psutil.virtual_memory().available / (1024**3)
+            self.lbl_ram.setText(f"RAM app: {ram_mb:.0f} MB (libera: {sys_avail_gb:.1f} GB)")
+        except Exception:
+            pass
+        if self._analysis_start_ts is not None:
+            elapsed = max(0.0, time.perf_counter() - self._analysis_start_ts)
+            self.lbl_elapsed.setText(f"{elapsed:.1f} s")
+
+    def run_ai_benchmark(self) -> None:
+        if self._bench_thread is not None:
+            QMessageBox.information(self, "Benchmark in corso", "Un benchmark AI è già in esecuzione.")
+            return
+        if self.worker is not None and self.worker.isRunning():
+            QMessageBox.information(self, "Analisi in corso", "Attendere il termine dell'analisi corrente.")
+            return
+        self._save_settings()
+        self.btn_benchmark_ai.setEnabled(False)
+        self.lbl_status.setText("Benchmark AI in corso...")
+        self.txt_out.clear()
+        self._append_log("Avvio benchmark reale OpenVINO (CPU / GPU / NPU) e modelli embedding disponibili...\n")
+
+        worker = BenchmarkWorker(self._current_ai_config())
+        thread = QThread()
+        worker.moveToThread(thread)
+        worker.finished.connect(self._on_benchmark_finished)
+        worker.failed.connect(self._on_benchmark_failed)
+        worker.finished.connect(thread.quit)
+        worker.failed.connect(thread.quit)
+        thread.started.connect(worker.run)
+        thread.finished.connect(worker.deleteLater)
+        thread.finished.connect(self._on_benchmark_thread_finished)
+        self._bench_thread = thread
+        self._bench_worker = worker
+        thread.start()
+
+    def _on_benchmark_finished(self, report: object) -> None:
+        self.lbl_status.setText("Benchmark AI completato.")
+        if not isinstance(report, dict):
+            return
+        hw = report.get("hardware", {})
+        self._append_log(
+            f"\nOpenVINO: {hw.get('openvino_version')} | RAM libera: {hw.get('available_ram_gb')}/{hw.get('total_ram_gb')} GB\n"
+        )
+        for dev in hw.get("devices", []):
+            self._append_log(
+                f"  - {dev.get('name')}: {dev.get('full_name')} | bench={dev.get('benchmark_ms')} ms | {dev.get('notes', '')}\n"
+            )
+        self._append_log(
+            f"\nDataset ground-truth Breton: {report.get('dataset_anomalies')} anomalie, {report.get('ground_truth_pairs')} coppie etichettate\n"
+        )
+        for r in report.get("results", []):
+            if not r.get("available"):
+                self._append_log(f"  - {r.get('engine_name')}: NON DISPONIBILE ({r.get('reason_unavailable')})\n")
+            else:
+                self._append_log(
+                    f"  - {r.get('engine_name')} ({r.get('device')}): P={r.get('precision')} R={r.get('recall')} F1={r.get('f1')} "
+                    f"FP={r.get('false_positives')} FN={r.get('false_negatives')} "
+                    f"T={r.get('total_time_sec')}s ({r.get('avg_ms_per_anomaly')} ms/anom) RAM={r.get('peak_ram_mb')} MB\n"
+                )
+        self._append_log("\nDettaglio JSON benchmark:\n" + json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+
+    def _on_benchmark_failed(self, message: str) -> None:
+        self.lbl_status.setText("Errore benchmark.")
+        QMessageBox.critical(self, "Errore benchmark AI", message)
+
+    def _on_benchmark_thread_finished(self) -> None:
+        self.btn_benchmark_ai.setEnabled(True)
+        thread = self._bench_thread
+        self._bench_thread = None
+        self._bench_worker = None
+        if thread is not None:
+            thread.wait(2000)
+            thread.deleteLater()
+
+    def _current_ai_config(self):
+        cfg = load_ai_config()
+        cfg.active_mode = str(self.combo_ai_mode.currentData() or cfg.active_mode)
+        cfg.embedding_model = str(self.combo_embedding_model.currentData() or cfg.embedding_model)
+        cfg.llm_model = str(self.combo_llm_model.currentData() or cfg.llm_model)
+        cfg.llm_enabled = self.chk_llm_enabled.isChecked()
+        cfg.device = str(self.combo_ai_device.currentData() or cfg.device)
+        cfg.threads = self.spin_ai_threads.value()
+        cfg.classification_threshold = self.spin_ai_class_thresh.value()
+        cfg.similarity_threshold = self.spin_thresh.value()
+        return cfg
 
     def _choose_model(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Cartella modello ONNX", self.txt_model.text() or default_model_dir())
@@ -645,8 +887,37 @@ class AnalyzerWindow(QMainWindow):
         if period_idx >= 0:
             self.combo_period.setCurrentIndex(period_idx)
 
-        # ONNX is the default at every launch; legacy is an explicit fallback.
-        self.combo_algo.setCurrentIndex(self.combo_algo.findData("semantico"))
+        # ONNX e il default al primo avvio per compatibilita; ibrido e salvabile nelle preferenze.
+        saved_algo = str(self.settings.value("selected_algorithm", "semantico") or "semantico")
+        algo_idx = self.combo_algo.findData(saved_algo)
+        self.combo_algo.setCurrentIndex(algo_idx if algo_idx >= 0 else self.combo_algo.findData("semantico"))
+
+        # Ripristina impostazioni AI ibrida
+        ai_mode = str(self.settings.value("ai_mode", self.ai_config.active_mode) or "IBRIDA")
+        if (idx := self.combo_ai_mode.findData(ai_mode)) >= 0:
+            self.combo_ai_mode.setCurrentIndex(idx)
+        emb_id = str(self.settings.value("ai_embedding_model", self.ai_config.embedding_model) or self.ai_config.embedding_model)
+        if (idx := self.combo_embedding_model.findData(emb_id)) >= 0:
+            self.combo_embedding_model.setCurrentIndex(idx)
+        llm_id = str(self.settings.value("ai_llm_model", self.ai_config.llm_model) or self.ai_config.llm_model)
+        if (idx := self.combo_llm_model.findData(llm_id)) >= 0:
+            self.combo_llm_model.setCurrentIndex(idx)
+        llm_en_val = self.settings.value("ai_llm_enabled", self.ai_config.llm_enabled)
+        self.chk_llm_enabled.setChecked(
+            llm_en_val if isinstance(llm_en_val, bool) else str(llm_en_val).lower() in {"true", "1", "yes"}
+        )
+        dev_val = str(self.settings.value("ai_device", self.ai_config.device) or "AUTO")
+        if (idx := self.combo_ai_device.findData(dev_val)) >= 0:
+            self.combo_ai_device.setCurrentIndex(idx)
+        for key_s, spin_w, fallback_v in (
+            ("ai_threads", self.spin_ai_threads, self.ai_config.threads),
+            ("ai_class_threshold", self.spin_ai_class_thresh, self.ai_config.classification_threshold),
+        ):
+            try:
+                spin_w.setValue(int(self.settings.value(key_s, fallback_v)))
+            except (TypeError, ValueError):
+                spin_w.setValue(fallback_v)
+
         self._restore_semantic_profile()
         for key, spin, default in (("exhaustive_limit", self.spin_exhaustive, 1800),
                                    ("max_bucket_size", self.spin_bucket, 900)):
@@ -674,8 +945,20 @@ class AnalyzerWindow(QMainWindow):
         self.settings.setValue("stemming", self.chk_stem.isChecked())
         period_data = self.combo_period.currentData()
         self.settings.setValue("period_months", int(period_data if period_data is not None else 12))
-        if self._semantic_selected():
+        if self._vector_engine_selected():
             self._store_semantic_profile()
+        self.settings.setValue("selected_algorithm", str(self.combo_algo.currentData() or "semantico"))
+        self.settings.setValue("ai_mode", str(self.combo_ai_mode.currentData() or "IBRIDA"))
+        self.settings.setValue("ai_embedding_model", str(self.combo_embedding_model.currentData() or "qwen3_embedding_0_6b"))
+        self.settings.setValue("ai_llm_model", str(self.combo_llm_model.currentData() or "qwen3_4b_int4"))
+        self.settings.setValue("ai_llm_enabled", self.chk_llm_enabled.isChecked())
+        self.settings.setValue("ai_device", str(self.combo_ai_device.currentData() or "AUTO"))
+        self.settings.setValue("ai_threads", self.spin_ai_threads.value())
+        self.settings.setValue("ai_class_threshold", self.spin_ai_class_thresh.value())
+        try:
+            save_ai_config(self._current_ai_config())
+        except Exception:
+            pass
         self.settings.setValue("exhaustive_limit", self.spin_exhaustive.value())
         self.settings.setValue("max_bucket_size", self.spin_bucket.value())
         self.settings.setValue("last_dir", self._last_dir)
@@ -710,7 +993,7 @@ class AnalyzerWindow(QMainWindow):
             owner_col=self.txt_owner.text().strip().upper(),
             sheet_name=self.txt_sheet.text().strip() or "Punti Aperti",
             analyze_all_sheets=self.chk_all_sheets.isChecked(),
-            stemming=self.chk_stem.isChecked() if not self._semantic_selected() else False,
+            stemming=self.chk_stem.isChecked() if not self._vector_engine_selected() else False,
             algorithm=str(self.combo_algo.currentData() or "semantico"),
             use_memory=self.chk_memory.isChecked(),
             model_dir=self.txt_model.text().strip(),
@@ -718,6 +1001,13 @@ class AnalyzerWindow(QMainWindow):
             classification_path=self.classification_path,
             exhaustive_limit=self.spin_exhaustive.value(),
             max_bucket_size=self.spin_bucket.value(),
+            ai_mode=str(self.combo_ai_mode.currentData() or "IBRIDA"),
+            embedding_model=str(self.combo_embedding_model.currentData() or "qwen3_embedding_0_6b"),
+            llm_model=str(self.combo_llm_model.currentData() or "qwen3_4b_int4"),
+            llm_enabled=self.chk_llm_enabled.isChecked(),
+            ai_device=str(self.combo_ai_device.currentData() or "AUTO"),
+            ai_threads=self.spin_ai_threads.value(),
+            ai_class_threshold=self.spin_ai_class_thresh.value(),
         )
 
     def start_analysis(self) -> None:
@@ -727,6 +1017,8 @@ class AnalyzerWindow(QMainWindow):
         if self.worker is not None and self.worker.isRunning():
             return
         self._save_settings()
+        self._analysis_start_ts = time.perf_counter()
+        self.lbl_elapsed.setText("0.0 s")
         self.btn_analyze.setEnabled(False)
         self.btn_stop.setEnabled(True)
         self.btn_export.setEnabled(False)
@@ -795,6 +1087,7 @@ class AnalyzerWindow(QMainWindow):
         self.memory_panel.set_report(report)
         self._refresh_model()
         self._refresh_dictionary()
+        self._refresh_ai_status()
         if report.mode == "cancelled":
             self.lbl_status.setText("Analisi interrotta.")
             return
@@ -809,6 +1102,8 @@ class AnalyzerWindow(QMainWindow):
             self.tabs.setCurrentIndex(2)
 
     def _analysis_ended(self) -> None:
+        self._update_telemetry()
+        self._analysis_start_ts = None
         self.btn_analyze.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.memory_panel.set_busy(False)
@@ -1080,12 +1375,17 @@ class AnalyzerWindow(QMainWindow):
         return Path(location) if location else Path.home() / "Downloads"
 
     def wait_for_background_tasks(self, timeout_ms: int = 5000) -> None:
+        if hasattr(self, "_telemetry_timer") and self._telemetry_timer.isActive():
+            self._telemetry_timer.stop()
         if self.worker is not None and not self.worker.isFinished():
             self.worker.stop()
             self.worker.wait(timeout_ms)
         if self._export_thread is not None and not self._export_thread.isFinished():
             self._export_thread.quit()
             self._export_thread.wait(timeout_ms)
+        if self._bench_thread is not None and not self._bench_thread.isFinished():
+            self._bench_thread.quit()
+            self._bench_thread.wait(timeout_ms)
 
     def closeEvent(self, event) -> None:
         self._save_settings()

@@ -84,6 +84,21 @@ _METADATA_LABELS = {
     "classification_sha256": "SHA-256 regole classificazione",
     "concepts_split": "Concetti divisi da vincoli",
     "concept_suggestions_count": "Suggerimenti concetto proposti",
+    "ai_mode": "Modalita AI ibrida",
+    "embedding_model": "Modello embedding",
+    "embedding_license": "Licenza embedding",
+    "llm_model": "Modello LLM",
+    "llm_license": "Licenza LLM",
+    "ai_device_requested": "Dispositivo richiesto",
+    "ai_device_used": "Dispositivo embedding usato",
+    "llm_device_used": "Dispositivo LLM usato",
+    "llm_active": "LLM attivo",
+    "llm_calls": "Chiamate LLM eseguite",
+    "ai_peak_ram_mb": "Picco RAM processo (MB)",
+    "ai_elapsed_sec": "Tempo AI (s)",
+    "ai_cache_hits": "Cache AI hits",
+    "ai_cache_misses": "Cache AI misses",
+    "ai_executive_summary": "Sintesi esecutiva LLM",
     "WARNING": "Avviso",
     "ERROR": "Errore",
 }
@@ -833,6 +848,14 @@ def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -
         story.append(tbl)
     else:
         story.append(p("Nessun gruppo o risultato trovato.", body_style))
+
+    ai_summary = str(report.metadata.get("ai_executive_summary", "") or "").strip()
+    if not essential and ai_summary:
+        story.extend([Spacer(1, 3 * mm), p("Sintesi tecnica AI", h2_style)])
+        for line in ai_summary.splitlines():
+            clean_line = line.strip()
+            if clean_line:
+                story.append(p(clean_line, body_style))
 
     if not essential and report.warnings:
         story.extend([Spacer(1, 3 * mm), p("Avvisi", h2_style)])

@@ -73,9 +73,16 @@ jobs:
           --collect-all nltk
           --collect-all onnxruntime
           --collect-all tokenizers
+          --collect-all openvino
+          --collect-all openvino_genai
+          --collect-all openvino_tokenizers
           --add-data "collaudo_suite\assets\Dizionario_tecnico.csv;collaudo_suite\assets"
+          --add-data "collaudo_suite\assets\Dizionario_sinonimi_Breton.json;collaudo_suite\assets"
+          --add-data "collaudo_suite\assets\ai_config.json;collaudo_suite\assets"
           --add-data "collaudo_suite\assets\Regole_classificazione.json;collaudo_suite\assets"
           --add-data "collaudo_suite\assets\GUIDA_SEMANTICA.md;collaudo_suite\assets"
+          --add-data "collaudo_suite\assets\GUIDA_AI_IBRIDA.md;collaudo_suite\assets"
+          --add-data "config\ai_config.json;config"
           --hidden-import PySide6.QtPrintSupport
           --hidden-import PySide6.QtPdf
           --hidden-import PySide6.QtPdfWidgets

@@ -10,5 +10,14 @@ tmp/
 .ruff_cache/
 .pytest_cache/
 models/**/*.onnx
+models/**/*.bin
+models/**/*.xml
+models/**/*.safetensors
+models/**/*.json
+!models/MiniLM/tokenizer.json
+models/embedding/*
+!models/embedding/.gitkeep
+models/llm/*
+!models/llm/.gitkeep
 packaging/windows/*.exe
 packaging/windows/*.sha256

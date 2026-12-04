@@ -1,0 +1,1883 @@
+{
+  "schema": 1,
+  "source": "Dizionario_sinonimi_Breton.xlsx",
+  "terms": [
+    {
+      "Codice": "T001",
+      "Termine normalizzato": "software",
+      "Variante": "sw",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Non modificare codici e nomi file"
+    },
+    {
+      "Codice": "T001",
+      "Termine normalizzato": "software",
+      "Variante": "sfw",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Non modificare codici e nomi file"
+    },
+    {
+      "Codice": "T001",
+      "Termine normalizzato": "software",
+      "Variante": "soft",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Non modificare codici e nomi file"
+    },
+    {
+      "Codice": "T001",
+      "Termine normalizzato": "software",
+      "Variante": "software",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Non modificare codici e nomi file"
+    },
+    {
+      "Codice": "T002",
+      "Termine normalizzato": "allarme",
+      "Variante": "all",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "ALL in inglese generico"
+    },
+    {
+      "Codice": "T002",
+      "Termine normalizzato": "allarme",
+      "Variante": "alm",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "ALL in inglese generico"
+    },
+    {
+      "Codice": "T002",
+      "Termine normalizzato": "allarme",
+      "Variante": "alarm",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "ALL in inglese generico"
+    },
+    {
+      "Codice": "T002",
+      "Termine normalizzato": "allarme",
+      "Variante": "allarme",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "ALL in inglese generico"
+    },
+    {
+      "Codice": "T003",
+      "Termine normalizzato": "cambio utensile",
+      "Variante": "cu",
+      "Contesto richiesto": "Contesto magazzino / utensili",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "CU usato come codice"
+    },
+    {
+      "Codice": "T003",
+      "Termine normalizzato": "cambio utensile",
+      "Variante": "atc",
+      "Contesto richiesto": "Contesto magazzino / utensili",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "CU usato come codice"
+    },
+    {
+      "Codice": "T003",
+      "Termine normalizzato": "cambio utensile",
+      "Variante": "automatic tool changer",
+      "Contesto richiesto": "Contesto magazzino / utensili",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "CU usato come codice"
+    },
+    {
+      "Codice": "T003",
+      "Termine normalizzato": "cambio utensile",
+      "Variante": "cambio utensili",
+      "Contesto richiesto": "Contesto magazzino / utensili",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "CU usato come codice"
+    },
+    {
+      "Codice": "T004",
+      "Termine normalizzato": "magazzino utensili",
+      "Variante": "mu",
+      "Contesto richiesto": "Utensili / pinze",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Magazzino teste"
+    },
+    {
+      "Codice": "T004",
+      "Termine normalizzato": "magazzino utensili",
+      "Variante": "mag utensili",
+      "Contesto richiesto": "Utensili / pinze",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Magazzino teste"
+    },
+    {
+      "Codice": "T004",
+      "Termine normalizzato": "magazzino utensili",
+      "Variante": "mag. utensili",
+      "Contesto richiesto": "Utensili / pinze",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Magazzino teste"
+    },
+    {
+      "Codice": "T004",
+      "Termine normalizzato": "magazzino utensili",
+      "Variante": "tool magazine",
+      "Contesto richiesto": "Utensili / pinze",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Magazzino teste"
+    },
+    {
+      "Codice": "T005",
+      "Termine normalizzato": "climatizzatore quadro elettrico",
+      "Variante": "frigo centralina elettrica",
+      "Contesto richiesto": "Quadro / centralina elettrica",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Frigo mandrino; chiller generico"
+    },
+    {
+      "Codice": "T005",
+      "Termine normalizzato": "climatizzatore quadro elettrico",
+      "Variante": "condizionatore quadro",
+      "Contesto richiesto": "Quadro / centralina elettrica",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Frigo mandrino; chiller generico"
+    },
+    {
+      "Codice": "T005",
+      "Termine normalizzato": "climatizzatore quadro elettrico",
+      "Variante": "climatizzatore quadro",
+      "Contesto richiesto": "Quadro / centralina elettrica",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Frigo mandrino; chiller generico"
+    },
+    {
+      "Codice": "T005",
+      "Termine normalizzato": "climatizzatore quadro elettrico",
+      "Variante": "frigo quadro",
+      "Contesto richiesto": "Quadro / centralina elettrica",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Frigo mandrino; chiller generico"
+    },
+    {
+      "Codice": "T006",
+      "Termine normalizzato": "soffietto a cielo",
+      "Variante": "soffieti a cielo",
+      "Contesto richiesto": "Copertura superiore",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Soffietto asse; preservare manuale/motorizzato"
+    },
+    {
+      "Codice": "T006",
+      "Termine normalizzato": "soffietto a cielo",
+      "Variante": "soffietti a cielo",
+      "Contesto richiesto": "Copertura superiore",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Soffietto asse; preservare manuale/motorizzato"
+    },
+    {
+      "Codice": "T006",
+      "Termine normalizzato": "soffietto a cielo",
+      "Variante": "soffietto acielo",
+      "Contesto richiesto": "Copertura superiore",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Soffietto asse; preservare manuale/motorizzato"
+    },
+    {
+      "Codice": "T006",
+      "Termine normalizzato": "soffietto a cielo",
+      "Variante": "cielo motorizzato",
+      "Contesto richiesto": "Copertura superiore",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Soffietto asse; preservare manuale/motorizzato"
+    },
+    {
+      "Codice": "T006",
+      "Termine normalizzato": "soffietto a cielo",
+      "Variante": "cielo sbatte",
+      "Contesto richiesto": "Copertura superiore",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Soffietto asse; preservare manuale/motorizzato"
+    },
+    {
+      "Codice": "T007",
+      "Termine normalizzato": "ausiliari",
+      "Variante": "ausigliari",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Preservare accensione/spegnimento"
+    },
+    {
+      "Codice": "T007",
+      "Termine normalizzato": "ausiliari",
+      "Variante": "ausiliari",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Preservare accensione/spegnimento"
+    },
+    {
+      "Codice": "T007",
+      "Termine normalizzato": "ausiliari",
+      "Variante": "circuiti ausiliari",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Preservare accensione/spegnimento"
+    },
+    {
+      "Codice": "T008",
+      "Termine normalizzato": "smorzatore",
+      "Variante": "puffer",
+      "Contesto richiesto": "Arresto / battuta",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Fermo meccanico rigido; gomma generica"
+    },
+    {
+      "Codice": "T008",
+      "Termine normalizzato": "smorzatore",
+      "Variante": "tampone di battuta",
+      "Contesto richiesto": "Arresto / battuta",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Fermo meccanico rigido; gomma generica"
+    },
+    {
+      "Codice": "T008",
+      "Termine normalizzato": "smorzatore",
+      "Variante": "tamponi di battuta",
+      "Contesto richiesto": "Arresto / battuta",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Fermo meccanico rigido; gomma generica"
+    },
+    {
+      "Codice": "T008",
+      "Termine normalizzato": "smorzatore",
+      "Variante": "smorzatori",
+      "Contesto richiesto": "Arresto / battuta",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Fermo meccanico rigido; gomma generica"
+    },
+    {
+      "Codice": "T009",
+      "Termine normalizzato": "sonda temperatura",
+      "Variante": "sonda termica",
+      "Contesto richiesto": "",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Sonda aspirazione; preservare posizione e oggetto"
+    },
+    {
+      "Codice": "T009",
+      "Termine normalizzato": "sonda temperatura",
+      "Variante": "sonda di temperatura",
+      "Contesto richiesto": "",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Sonda aspirazione; preservare posizione e oggetto"
+    },
+    {
+      "Codice": "T009",
+      "Termine normalizzato": "sonda temperatura",
+      "Variante": "sensore temperatura",
+      "Contesto richiesto": "",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Sonda aspirazione; preservare posizione e oggetto"
+    },
+    {
+      "Codice": "T009",
+      "Termine normalizzato": "sonda temperatura",
+      "Variante": "sensore della temperatura",
+      "Contesto richiesto": "",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Sonda aspirazione; preservare posizione e oggetto"
+    },
+    {
+      "Codice": "T010",
+      "Termine normalizzato": "RAM",
+      "Variante": "ram",
+      "Contesto richiesto": "Gruppo carro/RAM HAWX",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "RAM informatica; canotto di altra macchina"
+    },
+    {
+      "Codice": "T010",
+      "Termine normalizzato": "RAM",
+      "Variante": "canotto",
+      "Contesto richiesto": "Gruppo carro/RAM HAWX",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "RAM informatica; canotto di altra macchina"
+    },
+    {
+      "Codice": "T011",
+      "Termine normalizzato": "spray mist",
+      "Variante": "sprai mist",
+      "Contesto richiesto": "Impianto lubrorefrigerazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Vortex; lubrificazione aria/olio"
+    },
+    {
+      "Codice": "T011",
+      "Termine normalizzato": "spray mist",
+      "Variante": "spraymist",
+      "Contesto richiesto": "Impianto lubrorefrigerazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Vortex; lubrificazione aria/olio"
+    },
+    {
+      "Codice": "T011",
+      "Termine normalizzato": "spray mist",
+      "Variante": "spray mist",
+      "Contesto richiesto": "Impianto lubrorefrigerazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Vortex; lubrificazione aria/olio"
+    },
+    {
+      "Codice": "T011",
+      "Termine normalizzato": "spray mist",
+      "Variante": "nebulizzazione lubrorefrigerante",
+      "Contesto richiesto": "Impianto lubrorefrigerazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Vortex; lubrificazione aria/olio"
+    },
+    {
+      "Codice": "T012",
+      "Termine normalizzato": "guaina portacavi",
+      "Variante": "blocca guaine",
+      "Contesto richiesto": "Posa cavi",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Blocca guaine = supporto, non guaina: usare solo famiglia"
+    },
+    {
+      "Codice": "T012",
+      "Termine normalizzato": "guaina portacavi",
+      "Variante": "guaina corrugata",
+      "Contesto richiesto": "Posa cavi",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Blocca guaine = supporto, non guaina: usare solo famiglia"
+    },
+    {
+      "Codice": "T012",
+      "Termine normalizzato": "guaina portacavi",
+      "Variante": "tubo corrugato",
+      "Contesto richiesto": "Posa cavi",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Blocca guaine = supporto, non guaina: usare solo famiglia"
+    },
+    {
+      "Codice": "T012",
+      "Termine normalizzato": "guaina portacavi",
+      "Variante": "guaine portacavi",
+      "Contesto richiesto": "Posa cavi",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Blocca guaine = supporto, non guaina: usare solo famiglia"
+    },
+    {
+      "Codice": "T013",
+      "Termine normalizzato": "collision avoidance",
+      "Variante": "collision advoidance",
+      "Contesto richiesto": "Funzione software",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Collisione fisica; preservare ON/OFF"
+    },
+    {
+      "Codice": "T013",
+      "Termine normalizzato": "collision avoidance",
+      "Variante": "collision avoidance",
+      "Contesto richiesto": "Funzione software",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Collisione fisica; preservare ON/OFF"
+    },
+    {
+      "Codice": "T013",
+      "Termine normalizzato": "collision avoidance",
+      "Variante": "anticollisione",
+      "Contesto richiesto": "Funzione software",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Collisione fisica; preservare ON/OFF"
+    },
+    {
+      "Codice": "T013",
+      "Termine normalizzato": "collision avoidance",
+      "Variante": "collision in on",
+      "Contesto richiesto": "Funzione software",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Collisione fisica; preservare ON/OFF"
+    },
+    {
+      "Codice": "T013",
+      "Termine normalizzato": "collision avoidance",
+      "Variante": "collision in off",
+      "Contesto richiesto": "Funzione software",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Collisione fisica; preservare ON/OFF"
+    },
+    {
+      "Codice": "T014",
+      "Termine normalizzato": "velocita avanzamento",
+      "Variante": "feed",
+      "Contesto richiesto": "Movimento assi",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Adaptive Feed Control; preservare rapido/normale"
+    },
+    {
+      "Codice": "T014",
+      "Termine normalizzato": "velocita avanzamento",
+      "Variante": "velocità di avanzamento",
+      "Contesto richiesto": "Movimento assi",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Adaptive Feed Control; preservare rapido/normale"
+    },
+    {
+      "Codice": "T014",
+      "Termine normalizzato": "velocita avanzamento",
+      "Variante": "velocita di avanzamento",
+      "Contesto richiesto": "Movimento assi",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Adaptive Feed Control; preservare rapido/normale"
+    },
+    {
+      "Codice": "T015",
+      "Termine normalizzato": "ordine di vendita",
+      "Variante": "odv",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Non equiparare a ordine di produzione"
+    },
+    {
+      "Codice": "T015",
+      "Termine normalizzato": "ordine di vendita",
+      "Variante": "ordine di vendita",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Non equiparare a ordine di produzione"
+    },
+    {
+      "Codice": "T016",
+      "Termine normalizzato": "non conformita",
+      "Variante": "nc",
+      "Contesto richiesto": "Qualità",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "NC = controllo numerico in altro contesto"
+    },
+    {
+      "Codice": "T016",
+      "Termine normalizzato": "non conformita",
+      "Variante": "non conformità",
+      "Contesto richiesto": "Qualità",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "NC = controllo numerico in altro contesto"
+    },
+    {
+      "Codice": "T016",
+      "Termine normalizzato": "non conformita",
+      "Variante": "non conformita",
+      "Contesto richiesto": "Qualità",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "NC = controllo numerico in altro contesto"
+    },
+    {
+      "Codice": "T017",
+      "Termine normalizzato": "riga ottica",
+      "Variante": "riga ottoca",
+      "Contesto richiesto": "Feedback lineare",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Encoder rotativo; encoder motore"
+    },
+    {
+      "Codice": "T017",
+      "Termine normalizzato": "riga ottica",
+      "Variante": "righe ottiche",
+      "Contesto richiesto": "Feedback lineare",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Encoder rotativo; encoder motore"
+    },
+    {
+      "Codice": "T017",
+      "Termine normalizzato": "riga ottica",
+      "Variante": "encoder lineare",
+      "Contesto richiesto": "Feedback lineare",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Encoder rotativo; encoder motore"
+    },
+    {
+      "Codice": "T017",
+      "Termine normalizzato": "riga ottica",
+      "Variante": "scala ottica",
+      "Contesto richiesto": "Feedback lineare",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Encoder rotativo; encoder motore"
+    },
+    {
+      "Codice": "T018",
+      "Termine normalizzato": "vacuostato",
+      "Variante": "vachuostato",
+      "Contesto richiesto": "Impianto vuoto",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Vacuometro; valvola vuoto"
+    },
+    {
+      "Codice": "T018",
+      "Termine normalizzato": "vacuostato",
+      "Variante": "vachuostati",
+      "Contesto richiesto": "Impianto vuoto",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Vacuometro; valvola vuoto"
+    },
+    {
+      "Codice": "T018",
+      "Termine normalizzato": "vacuostato",
+      "Variante": "vacuostati",
+      "Contesto richiesto": "Impianto vuoto",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Vacuometro; valvola vuoto"
+    },
+    {
+      "Codice": "T018",
+      "Termine normalizzato": "vacuostato",
+      "Variante": "sensore di vuoto",
+      "Contesto richiesto": "Impianto vuoto",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Vacuometro; valvola vuoto"
+    },
+    {
+      "Codice": "T019",
+      "Termine normalizzato": "pulsantiera operatore",
+      "Variante": "consolle",
+      "Contesto richiesto": "Postazione operatore",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Volantino; pulsantiera mobile"
+    },
+    {
+      "Codice": "T019",
+      "Termine normalizzato": "pulsantiera operatore",
+      "Variante": "console",
+      "Contesto richiesto": "Postazione operatore",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Volantino; pulsantiera mobile"
+    },
+    {
+      "Codice": "T019",
+      "Termine normalizzato": "pulsantiera operatore",
+      "Variante": "pulsantiera hmi",
+      "Contesto richiesto": "Postazione operatore",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Volantino; pulsantiera mobile"
+    },
+    {
+      "Codice": "T020",
+      "Termine normalizzato": "manuale",
+      "Variante": "manuale utente",
+      "Contesto richiesto": "Documentazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Manuali specifici di funzioni diverse"
+    },
+    {
+      "Codice": "T020",
+      "Termine normalizzato": "manuale",
+      "Variante": "manuale uso e manutenzione",
+      "Contesto richiesto": "Documentazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Manuali specifici di funzioni diverse"
+    },
+    {
+      "Codice": "T020",
+      "Termine normalizzato": "manuale",
+      "Variante": "user manual",
+      "Contesto richiesto": "Documentazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Manuali specifici di funzioni diverse"
+    },
+    {
+      "Codice": "T021",
+      "Termine normalizzato": "targhetta",
+      "Variante": "etichetta",
+      "Contesto richiesto": "Identificazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Pittogramma sicurezza; numero serie vs marcatura CE"
+    },
+    {
+      "Codice": "T021",
+      "Termine normalizzato": "targhetta",
+      "Variante": "targhetta",
+      "Contesto richiesto": "Identificazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Pittogramma sicurezza; numero serie vs marcatura CE"
+    },
+    {
+      "Codice": "T021",
+      "Termine normalizzato": "targhetta",
+      "Variante": "label",
+      "Contesto richiesto": "Identificazione",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Pittogramma sicurezza; numero serie vs marcatura CE"
+    },
+    {
+      "Codice": "T022",
+      "Termine normalizzato": "gioco di inversione",
+      "Variante": "backlash",
+      "Contesto richiesto": "",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Ripetibilità; errore posizionamento"
+    },
+    {
+      "Codice": "T022",
+      "Termine normalizzato": "gioco di inversione",
+      "Variante": "gioco inversione",
+      "Contesto richiesto": "",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Ripetibilità; errore posizionamento"
+    },
+    {
+      "Codice": "T022",
+      "Termine normalizzato": "gioco di inversione",
+      "Variante": "gioco di inversioni",
+      "Contesto richiesto": "",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Ripetibilità; errore posizionamento"
+    },
+    {
+      "Codice": "T023",
+      "Termine normalizzato": "ortogonalita",
+      "Variante": "ortogonalità",
+      "Contesto richiesto": "Controllo geometrico",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Conservare coppia assi; non unire planarità"
+    },
+    {
+      "Codice": "T023",
+      "Termine normalizzato": "ortogonalita",
+      "Variante": "perpendicolarità",
+      "Contesto richiesto": "Controllo geometrico",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Conservare coppia assi; non unire planarità"
+    },
+    {
+      "Codice": "T023",
+      "Termine normalizzato": "ortogonalita",
+      "Variante": "squadra x-y",
+      "Contesto richiesto": "Controllo geometrico",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Conservare coppia assi; non unire planarità"
+    },
+    {
+      "Codice": "T023",
+      "Termine normalizzato": "ortogonalita",
+      "Variante": "squadra z-y",
+      "Contesto richiesto": "Controllo geometrico",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Conservare coppia assi; non unire planarità"
+    },
+    {
+      "Codice": "T023",
+      "Termine normalizzato": "ortogonalita",
+      "Variante": "squadra z-x",
+      "Contesto richiesto": "Controllo geometrico",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Conservare coppia assi; non unire planarità"
+    },
+    {
+      "Codice": "T024",
+      "Termine normalizzato": "rettilineita",
+      "Variante": "rettilineità",
+      "Contesto richiesto": "Controllo geometrico",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Planarità; beccheggio; parallelismo"
+    },
+    {
+      "Codice": "T024",
+      "Termine normalizzato": "rettilineita",
+      "Variante": "straightness",
+      "Contesto richiesto": "Controllo geometrico",
+      "Modalita": "Frase",
+      "Non accorpare / preservare": "Planarità; beccheggio; parallelismo"
+    },
+    {
+      "Codice": "T025",
+      "Termine normalizzato": "beccheggio",
+      "Variante": "pitch",
+      "Contesto richiesto": "Errore angolare",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Passo vite o cremagliera; rollio; imbardata"
+    },
+    {
+      "Codice": "T025",
+      "Termine normalizzato": "beccheggio",
+      "Variante": "beccheggio",
+      "Contesto richiesto": "Errore angolare",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Passo vite o cremagliera; rollio; imbardata"
+    },
+    {
+      "Codice": "T026",
+      "Termine normalizzato": "tastatore utensile",
+      "Variante": "preset utensili",
+      "Contesto richiesto": "Misura utensili",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Tastatore pezzo; laser specifico da conservare"
+    },
+    {
+      "Codice": "T026",
+      "Termine normalizzato": "tastatore utensile",
+      "Variante": "presetter",
+      "Contesto richiesto": "Misura utensili",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Tastatore pezzo; laser specifico da conservare"
+    },
+    {
+      "Codice": "T026",
+      "Termine normalizzato": "tastatore utensile",
+      "Variante": "tastatore utensili",
+      "Contesto richiesto": "Misura utensili",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Tastatore pezzo; laser specifico da conservare"
+    },
+    {
+      "Codice": "T027",
+      "Termine normalizzato": "PLC",
+      "Variante": "plc",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Non equiparare a CNC"
+    },
+    {
+      "Codice": "T027",
+      "Termine normalizzato": "PLC",
+      "Variante": "programmable logic controller",
+      "Contesto richiesto": "",
+      "Modalita": "Parola intera",
+      "Non accorpare / preservare": "Non equiparare a CNC"
+    },
+    {
+      "Codice": "T028",
+      "Termine normalizzato": "messa a terra",
+      "Variante": "collegamento di terra",
+      "Contesto richiesto": "Protezione elettrica",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Non unire sezioni cavo e difetti di connessione"
+    },
+    {
+      "Codice": "T028",
+      "Termine normalizzato": "messa a terra",
+      "Variante": "corda di terra",
+      "Contesto richiesto": "Protezione elettrica",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Non unire sezioni cavo e difetti di connessione"
+    },
+    {
+      "Codice": "T028",
+      "Termine normalizzato": "messa a terra",
+      "Variante": "grounding",
+      "Contesto richiesto": "Protezione elettrica",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Non unire sezioni cavo e difetti di connessione"
+    },
+    {
+      "Codice": "T028",
+      "Termine normalizzato": "messa a terra",
+      "Variante": "cavo di terra",
+      "Contesto richiesto": "Protezione elettrica",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Non unire sezioni cavo e difetti di connessione"
+    },
+    {
+      "Codice": "T029",
+      "Termine normalizzato": "segnalazione pericolo",
+      "Variante": "nastro giallonero",
+      "Contesto richiesto": "Organi in movimento",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Connettore sicurezza porta"
+    },
+    {
+      "Codice": "T029",
+      "Termine normalizzato": "segnalazione pericolo",
+      "Variante": "scotch giallo nero",
+      "Contesto richiesto": "Organi in movimento",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Connettore sicurezza porta"
+    },
+    {
+      "Codice": "T029",
+      "Termine normalizzato": "segnalazione pericolo",
+      "Variante": "nastro giallo nero",
+      "Contesto richiesto": "Organi in movimento",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Connettore sicurezza porta"
+    },
+    {
+      "Codice": "T030",
+      "Termine normalizzato": "taratura",
+      "Variante": "calibratura",
+      "Contesto richiesto": "Stesso oggetto e procedura",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Taratura asse vs misura utensile"
+    },
+    {
+      "Codice": "T030",
+      "Termine normalizzato": "taratura",
+      "Variante": "calibrazione",
+      "Contesto richiesto": "Stesso oggetto e procedura",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Taratura asse vs misura utensile"
+    },
+    {
+      "Codice": "T030",
+      "Termine normalizzato": "taratura",
+      "Variante": "taratura",
+      "Contesto richiesto": "Stesso oggetto e procedura",
+      "Modalita": "Contesto",
+      "Non accorpare / preservare": "Taratura asse vs misura utensile"
+    }
+  ],
+  "concept_proposals": [
+    {
+      "Codice": "A001",
+      "Termine normalizzato": "Urti soffietto a cielo",
+      "Variante": "cielo sbatte",
+      "Contesto richiesto": "Arresto trave / soffietto",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Non testato; mancante; profili imbarcati"
+    },
+    {
+      "Codice": "A001",
+      "Termine normalizzato": "Urti soffietto a cielo",
+      "Variante": "soffietto a cielo urti e sbattimenti",
+      "Contesto richiesto": "Arresto trave / soffietto",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Non testato; mancante; profili imbarcati"
+    },
+    {
+      "Codice": "A001",
+      "Termine normalizzato": "Urti soffietto a cielo",
+      "Variante": "inerzia dei soffietti a cielo verso le porte",
+      "Contesto richiesto": "Arresto trave / soffietto",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Non testato; mancante; profili imbarcati"
+    },
+    {
+      "Codice": "A002",
+      "Termine normalizzato": "Licenze mancanti",
+      "Variante": "licenze mancanti",
+      "Contesto richiesto": "Licenze software",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Registrazione incompleta; richiesta aggiunta ODV"
+    },
+    {
+      "Codice": "A002",
+      "Termine normalizzato": "Licenze mancanti",
+      "Variante": "mancano licenze siemens",
+      "Contesto richiesto": "Licenze software",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Registrazione incompleta; richiesta aggiunta ODV"
+    },
+    {
+      "Codice": "A002",
+      "Termine normalizzato": "Licenze mancanti",
+      "Variante": "non sono state ordinate tutte le corrette licenze sfw",
+      "Contesto richiesto": "Licenze software",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Registrazione incompleta; richiesta aggiunta ODV"
+    },
+    {
+      "Codice": "A003",
+      "Termine normalizzato": "Registrazione licenze incompleta",
+      "Variante": "da completare la registrazione delle licenze sfw",
+      "Contesto richiesto": "Licenze già disponibili/ordinate",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Licenze mancanti; ordine da aggiornare"
+    },
+    {
+      "Codice": "A003",
+      "Termine normalizzato": "Registrazione licenze incompleta",
+      "Variante": "licenze da registrare",
+      "Contesto richiesto": "Licenze già disponibili/ordinate",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Licenze mancanti; ordine da aggiornare"
+    },
+    {
+      "Codice": "A003",
+      "Termine normalizzato": "Registrazione licenze incompleta",
+      "Variante": "licenze non registrate",
+      "Contesto richiesto": "Licenze già disponibili/ordinate",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Licenze mancanti; ordine da aggiornare"
+    },
+    {
+      "Codice": "A004",
+      "Termine normalizzato": "Filtro quadro - allarme non configurato",
+      "Variante": "frigo centralina elettrica non configurato per allarme filtro intasato",
+      "Contesto richiesto": "Quadro elettrico",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Filtro realmente intasato; frigo guasto"
+    },
+    {
+      "Codice": "A004",
+      "Termine normalizzato": "Filtro quadro - allarme non configurato",
+      "Variante": "allarme filtro climatizzatore non configurato",
+      "Contesto richiesto": "Quadro elettrico",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Filtro realmente intasato; frigo guasto"
+    },
+    {
+      "Codice": "A005",
+      "Termine normalizzato": "Caduta asse Z allo spegnimento ausiliari",
+      "Variante": "asse z cade di 0,7mm con spegnimento ausigliari",
+      "Contesto richiesto": "Asse Z; spegnimento",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Cedimento sotto carico; beccheggio"
+    },
+    {
+      "Codice": "A005",
+      "Termine normalizzato": "Caduta asse Z allo spegnimento ausiliari",
+      "Variante": "asse z cade di 0.7mm con spegnimento ausigliari",
+      "Contesto richiesto": "Asse Z; spegnimento",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Cedimento sotto carico; beccheggio"
+    },
+    {
+      "Codice": "A005",
+      "Termine normalizzato": "Caduta asse Z allo spegnimento ausiliari",
+      "Variante": "cedimento asse z allo spegnimento ausiliari",
+      "Contesto richiesto": "Asse Z; spegnimento",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Cedimento sotto carico; beccheggio"
+    },
+    {
+      "Codice": "A006",
+      "Termine normalizzato": "JOG volantino da ottimizzare",
+      "Variante": "da volantino con porte chiuse feed in jog",
+      "Contesto richiesto": "Volantino; porte chiuse",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "JOG console; rapido più lento del normale"
+    },
+    {
+      "Codice": "A006",
+      "Termine normalizzato": "JOG volantino da ottimizzare",
+      "Variante": "velocità jog da volantino da ottimizzare",
+      "Contesto richiesto": "Volantino; porte chiuse",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "JOG console; rapido più lento del normale"
+    },
+    {
+      "Codice": "A007",
+      "Termine normalizzato": "JOG console da ottimizzare",
+      "Variante": "velocita in jog da console",
+      "Contesto richiesto": "Console",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "JOG volantino; preservare parametri"
+    },
+    {
+      "Codice": "A007",
+      "Termine normalizzato": "JOG console da ottimizzare",
+      "Variante": "feed in jog da console",
+      "Contesto richiesto": "Console",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "JOG volantino; preservare parametri"
+    },
+    {
+      "Codice": "A008",
+      "Termine normalizzato": "JOG rapido inferiore al normale",
+      "Variante": "velocità di avanzamento in jog rapido è errata",
+      "Contesto richiesto": "Rapido vs normale",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Semplice richiesta aumento velocità"
+    },
+    {
+      "Codice": "A008",
+      "Termine normalizzato": "JOG rapido inferiore al normale",
+      "Variante": "rapido più lento della normale velocità asse",
+      "Contesto richiesto": "Rapido vs normale",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Semplice richiesta aumento velocità"
+    },
+    {
+      "Codice": "A009",
+      "Termine normalizzato": "RETRACT non funzionante",
+      "Variante": "retract non funziona",
+      "Contesto richiesto": "Funzione RETRACT",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Retract disabilitato intenzionalmente"
+    },
+    {
+      "Codice": "A009",
+      "Termine normalizzato": "RETRACT non funzionante",
+      "Variante": "retract non funzionante",
+      "Contesto richiesto": "Funzione RETRACT",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Retract disabilitato intenzionalmente"
+    },
+    {
+      "Codice": "A010",
+      "Termine normalizzato": "Soffietto a cielo non collaudato",
+      "Variante": "soffieti a cielo non testati",
+      "Contesto richiesto": "Stessa copertura; preservare versione",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Soffietto mancante; urti"
+    },
+    {
+      "Codice": "A010",
+      "Termine normalizzato": "Soffietto a cielo non collaudato",
+      "Variante": "soffietto a cielo non attualmente avviato non provato funzionamento",
+      "Contesto richiesto": "Stessa copertura; preservare versione",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Soffietto mancante; urti"
+    },
+    {
+      "Codice": "A010",
+      "Termine normalizzato": "Soffietto a cielo non collaudato",
+      "Variante": "soffietto a cielo da collaudare",
+      "Contesto richiesto": "Stessa copertura; preservare versione",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Soffietto mancante; urti"
+    },
+    {
+      "Codice": "A011",
+      "Termine normalizzato": "Sonda RAM da riposizionare esternamente",
+      "Variante": "portare esternamente sonda temperatura su coperchio ram",
+      "Contesto richiesto": "Posizione esterna richiesta",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Sonda non fissata; sensore guasto"
+    },
+    {
+      "Codice": "A011",
+      "Termine normalizzato": "Sonda RAM da riposizionare esternamente",
+      "Variante": "spostare all esterno sonda termica ram",
+      "Contesto richiesto": "Posizione esterna richiesta",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Sonda non fissata; sensore guasto"
+    },
+    {
+      "Codice": "A012",
+      "Termine normalizzato": "Sonda termica non fissata",
+      "Variante": "sonda di temperatura non fissata",
+      "Contesto richiesto": "Identificare sensore e sede",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Riposizionamento esterno; sensore assente"
+    },
+    {
+      "Codice": "A012",
+      "Termine normalizzato": "Sonda termica non fissata",
+      "Variante": "sonda termica non fissata",
+      "Contesto richiesto": "Identificare sensore e sede",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Riposizionamento esterno; sensore assente"
+    },
+    {
+      "Codice": "A013",
+      "Termine normalizzato": "Scheda collaudo meccanico incompleta",
+      "Variante": "scheda di collaudo meccanica da completare",
+      "Contesto richiesto": "Documento meccanico",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Scheda elettrica; prova fisica non eseguita"
+    },
+    {
+      "Codice": "A013",
+      "Termine normalizzato": "Scheda collaudo meccanico incompleta",
+      "Variante": "completare scheda di collaudo meccanica",
+      "Contesto richiesto": "Documento meccanico",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Scheda elettrica; prova fisica non eseguita"
+    },
+    {
+      "Codice": "A014",
+      "Termine normalizzato": "Scheda collaudo elettrico incompleta",
+      "Variante": "completare scheda di collaudo elettrica",
+      "Contesto richiesto": "Documento elettrico",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Scheda meccanica"
+    },
+    {
+      "Codice": "A014",
+      "Termine normalizzato": "Scheda collaudo elettrico incompleta",
+      "Variante": "scheda collaudo elettrico da completare",
+      "Contesto richiesto": "Documento elettrico",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Scheda meccanica"
+    },
+    {
+      "Codice": "A015",
+      "Termine normalizzato": "Arresto calibrazione/misura utensili per anticollisione",
+      "Variante": "all zona protezione",
+      "Contesto richiesto": "Misura utensili; arresto e reset",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Finecorsa SW; collisione fisica; test anticollisione"
+    },
+    {
+      "Codice": "A015",
+      "Termine normalizzato": "Arresto calibrazione/misura utensili per anticollisione",
+      "Variante": "allarme collision durante calibrazione",
+      "Contesto richiesto": "Misura utensili; arresto e reset",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Finecorsa SW; collisione fisica; test anticollisione"
+    },
+    {
+      "Codice": "A015",
+      "Termine normalizzato": "Arresto calibrazione/misura utensili per anticollisione",
+      "Variante": "collisione tra utensile e cuboide del laser",
+      "Contesto richiesto": "Misura utensili; arresto e reset",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Finecorsa SW; collisione fisica; test anticollisione"
+    },
+    {
+      "Codice": "A016",
+      "Termine normalizzato": "Campo di lavoro asse C non conforme",
+      "Variante": "campo di lavoro asse c non congruente con scheda particolarita",
+      "Contesto richiesto": "Asse C; confronto specifica",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Campo asse A; finecorsa Y"
+    },
+    {
+      "Codice": "A016",
+      "Termine normalizzato": "Campo di lavoro asse C non conforme",
+      "Variante": "campo di lavoro asse c da scheda particolarita",
+      "Contesto richiesto": "Asse C; confronto specifica",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Campo asse A; finecorsa Y"
+    },
+    {
+      "Codice": "A017",
+      "Termine normalizzato": "Collettore vuoto mancante",
+      "Variante": "manca collettore vuoto",
+      "Contesto richiesto": "Componente collettore",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Comando vuoto mancante; valvola; vacuostato"
+    },
+    {
+      "Codice": "A017",
+      "Termine normalizzato": "Collettore vuoto mancante",
+      "Variante": "collettore del vuoto mancante",
+      "Contesto richiesto": "Componente collettore",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Comando vuoto mancante; valvola; vacuostato"
+    },
+    {
+      "Codice": "A018",
+      "Termine normalizzato": "Aggiornamento PLC in cantiere",
+      "Variante": "aggiornamento plc da farsi in cantiere",
+      "Contesto richiesto": "PLC; intervento da completare",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Aggiornamento generico CNC; guasto PLC"
+    },
+    {
+      "Codice": "A018",
+      "Termine normalizzato": "Aggiornamento PLC in cantiere",
+      "Variante": "aggiornamento sfw plc da farsi in centiere",
+      "Contesto richiesto": "PLC; intervento da completare",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Aggiornamento generico CNC; guasto PLC"
+    },
+    {
+      "Codice": "A019",
+      "Termine normalizzato": "Supporti guaine non certificati",
+      "Variante": "blocca guaine blu plastici non certificati",
+      "Contesto richiesto": "Certificazione supporti",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Posa guaine; fissaggio senza requisito certificazione"
+    },
+    {
+      "Codice": "A019",
+      "Termine normalizzato": "Supporti guaine non certificati",
+      "Variante": "supporti guaine non certificati",
+      "Contesto richiesto": "Certificazione supporti",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Posa guaine; fissaggio senza requisito certificazione"
+    },
+    {
+      "Codice": "A019",
+      "Termine normalizzato": "Supporti guaine non certificati",
+      "Variante": "collari plastici non certificati",
+      "Contesto richiesto": "Certificazione supporti",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Posa guaine; fissaggio senza requisito certificazione"
+    },
+    {
+      "Codice": "A020",
+      "Termine normalizzato": "Targhetta macchina mancante",
+      "Variante": "non installata targhetta macchina",
+      "Contesto richiesto": "Targhetta identificativa macchina",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Etichette porta; targhetta vasca; pittogrammi"
+    },
+    {
+      "Codice": "A020",
+      "Termine normalizzato": "Targhetta macchina mancante",
+      "Variante": "non presente la targhetta macchina",
+      "Contesto richiesto": "Targhetta identificativa macchina",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Etichette porta; targhetta vasca; pittogrammi"
+    },
+    {
+      "Codice": "A020",
+      "Termine normalizzato": "Targhetta macchina mancante",
+      "Variante": "manca targhetta macchina",
+      "Contesto richiesto": "Targhetta identificativa macchina",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Etichette porta; targhetta vasca; pittogrammi"
+    },
+    {
+      "Codice": "A021",
+      "Termine normalizzato": "Spray Mist incompleto",
+      "Variante": "impianto spray mist da completare",
+      "Contesto richiesto": "Impianto non completato",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Spray Mist malfunzionante; numerazione tubi"
+    },
+    {
+      "Codice": "A021",
+      "Termine normalizzato": "Spray Mist incompleto",
+      "Variante": "spray mist da completare e collaudare",
+      "Contesto richiesto": "Impianto non completato",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Spray Mist malfunzionante; numerazione tubi"
+    },
+    {
+      "Codice": "A022",
+      "Termine normalizzato": "Tappi mandrino interferiscono con cambio utensile",
+      "Variante": "tappi fronte mandrino sfiorano i coni",
+      "Contesto richiesto": "Tappi mandrino e CU",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Tappo connettore testa ultrasuoni"
+    },
+    {
+      "Codice": "A022",
+      "Termine normalizzato": "Tappi mandrino interferiscono con cambio utensile",
+      "Variante": "sostituire tappo con quelli da incasso interferenza con cambio utensili",
+      "Contesto richiesto": "Tappi mandrino e CU",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Tappo connettore testa ultrasuoni"
+    },
+    {
+      "Codice": "A023",
+      "Termine normalizzato": "Allarme 704002 apertura cassetto",
+      "Variante": "allarme 704002 apertura cassetto non possibile",
+      "Contesto richiesto": "Stesso codice e cassetto",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Altri codici allarme"
+    },
+    {
+      "Codice": "A023",
+      "Termine normalizzato": "Allarme 704002 apertura cassetto",
+      "Variante": "704002",
+      "Contesto richiesto": "Stesso codice e cassetto",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Altri codici allarme"
+    },
+    {
+      "Codice": "A024",
+      "Termine normalizzato": "Cordini sicurezza pompa olio",
+      "Variante": "cordini di sicurezza su pompa olio",
+      "Contesto richiesto": "Pompa olio",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Altri cordini; guasti pompa"
+    },
+    {
+      "Codice": "A024",
+      "Termine normalizzato": "Cordini sicurezza pompa olio",
+      "Variante": "cordini sicurezza pompa olio",
+      "Contesto richiesto": "Pompa olio",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Altri cordini; guasti pompa"
+    },
+    {
+      "Codice": "A025",
+      "Termine normalizzato": "Montaggio testa ultrasuoni con lama pericoloso",
+      "Variante": "montaggio testa ultrasuoni con lama molto pericoloso",
+      "Contesto richiesto": "Montaggio testa con lama",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Collisione con trave; orientamento cono"
+    },
+    {
+      "Codice": "A025",
+      "Termine normalizzato": "Montaggio testa ultrasuoni con lama pericoloso",
+      "Variante": "rischio durante montaggio testa ultrasuoni con lama",
+      "Contesto richiesto": "Montaggio testa con lama",
+      "Modalita": "Proposta gruppo",
+      "Non accorpare / preservare": "Collisione con trave; orientamento cono"
+    }
+  ],
+  "riscontri": [
+    {
+      "Codice": "A004",
+      "Concetto": "Filtro quadro - allarme non configurato",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 3,
+      "Commesse distinte": 3,
+      "Commesse": "86407, 86412, 86430",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A006",
+      "Concetto": "JOG volantino da ottimizzare",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 3,
+      "Commesse distinte": 3,
+      "Commesse": "86407, 86412, 86430",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A009",
+      "Concetto": "RETRACT non funzionante",
+      "Occorrenze report": "Non esposto",
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "84815, 84816",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A001",
+      "Concetto": "Urti soffietto a cielo",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 4,
+      "Commesse distinte": 4,
+      "Commesse": "84815, 86407, 86412, 86430",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A005",
+      "Concetto": "Caduta asse Z allo spegnimento ausiliari",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "86407, 86412",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A010",
+      "Concetto": "Soffietto a cielo non collaudato",
+      "Occorrenze report": "Non esposto",
+      "Righe riscontrate": 3,
+      "Commesse distinte": 3,
+      "Commesse": "84815, 84816, 86430",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A011",
+      "Concetto": "Sonda RAM da riposizionare esternamente",
+      "Occorrenze report": 3,
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "86407, 86412",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A002",
+      "Concetto": "Licenze mancanti",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 4,
+      "Commesse distinte": 3,
+      "Commesse": "83860, 84816, 86430",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A003",
+      "Concetto": "Registrazione licenze incompleta",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 1,
+      "Commesse distinte": 1,
+      "Commesse": "86752",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A007",
+      "Concetto": "JOG console da ottimizzare",
+      "Occorrenze report": "Non esposto",
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "86412, 86430",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A013",
+      "Concetto": "Scheda collaudo meccanico incompleta",
+      "Occorrenze report": 3,
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "84816, 86412",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A015",
+      "Concetto": "Arresto calibrazione/misura utensili per anticollisione",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 3,
+      "Commesse distinte": 2,
+      "Commesse": "84815, 84816",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A016",
+      "Concetto": "Campo di lavoro asse C non conforme",
+      "Occorrenze report": "Non esposto",
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "86407, 86412",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A018",
+      "Concetto": "Aggiornamento PLC in cantiere",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "83860, 86752",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A021",
+      "Concetto": "Spray Mist incompleto",
+      "Occorrenze report": "Non esposto",
+      "Righe riscontrate": 2,
+      "Commesse distinte": 1,
+      "Commesse": "86430",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A022",
+      "Concetto": "Tappi mandrino interferiscono con cambio utensile",
+      "Occorrenze report": "Non esposto",
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "83860, 86407",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A023",
+      "Concetto": "Allarme 704002 apertura cassetto",
+      "Occorrenze report": "Non esposto",
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "86407, 86412",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    },
+    {
+      "Codice": "A024",
+      "Concetto": "Cordini sicurezza pompa olio",
+      "Occorrenze report": 2,
+      "Righe riscontrate": 2,
+      "Commesse distinte": 2,
+      "Commesse": "86407, 86412",
+      "Nota": "Riscontro mirato: non ricalcolo integrale del report"
+    }
+  ],
+  "evidences": [
+    {
+      "Codice": "A004",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 52,
+      "N rilievo": 45,
+      "Descrizione originale": "Frigo  centralina elettrica non configurato per allarme filtro intasato"
+    },
+    {
+      "Codice": "A004",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 62,
+      "N rilievo": 56,
+      "Descrizione originale": "Frigo  centralina elettrica non configurato per allarme filtro intasato"
+    },
+    {
+      "Codice": "A004",
+      "Commessa": "86430",
+      "File": "Giornale_Macchina_86430.xlsx",
+      "Foglio": "Foglio1",
+      "Riga Excel": 37,
+      "N rilievo": 32,
+      "Descrizione originale": "Frigo  centralina elettrica non configurato per allarme filtro intasato"
+    },
+    {
+      "Codice": "A006",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 50,
+      "N rilievo": 43,
+      "Descrizione originale": "Da volantino con porte chiuse\nFeed in JOG Assi lineari Normale=F800 Rapido=1600, consiglio di aumentarlo a Normale=F2000 Rapido=F4000\nFeed in JOG Assi rotativi Normale=F1800 Rapido=1800, aumentare il rapido\nDa volantino con porte aperte massimo 2000mm/min"
+    },
+    {
+      "Codice": "A006",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 28,
+      "N rilievo": 22,
+      "Descrizione originale": "Da volantino con porte chiuse\nFeed in JOG Assi lineari Normale=F800 Rapido=1600, consiglio di aumentarlo a Normale=F2000 Rapido=F4000\nFeed in JOG Assi rotativi Normale=F1800 Rapido=1800, aumentare il rapido\nDa volantino con porte aperte massimo 2000mm/min"
+    },
+    {
+      "Codice": "A006",
+      "Commessa": "86430",
+      "File": "Giornale_Macchina_86430.xlsx",
+      "Foglio": "Foglio1",
+      "Riga Excel": 52,
+      "N rilievo": 47,
+      "Descrizione originale": "Da volantino con porte chiuse\nFeed in JOG Assi lineari Normale=F800 Rapido=1600, consiglio di aumentarlo a Normale=F2000 Rapido=F4000\nFeed in JOG Assi rotativi Normale=F1800 Rapido=1800, aumentare il rapido\nDa volantino con porte aperte massimo 2000mm/min"
+    },
+    {
+      "Codice": "A009",
+      "Commessa": "84815",
+      "File": "Giornale_Macchina_84815.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 30,
+      "N rilievo": 23,
+      "Descrizione originale": "RETRACT non Funziona"
+    },
+    {
+      "Codice": "A009",
+      "Commessa": "84816",
+      "File": "Giornale_Macchina_84816.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 42,
+      "N rilievo": 37,
+      "Descrizione originale": "Retract non funziona"
+    },
+    {
+      "Codice": "A001",
+      "Commessa": "84815",
+      "File": "Giornale_Macchina_84815.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 45,
+      "N rilievo": 37,
+      "Descrizione originale": "Contrallare che sia gestito la riduzione FEED verso I fine corsa movimento trave per ridurre l'inerzia dei soffietti a cielo verso le porte, queste si aprono perchè trattenute da magneti se movimento in rapido (info da NaveL)"
+    },
+    {
+      "Codice": "A001",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 48,
+      "N rilievo": 41,
+      "Descrizione originale": "CIELO SBATTE :Applicare la gomma come su 86430 Beta  . Anche tra la parte motorizzata e la porta (per Info Paolo toso) Codice gomma C89447077"
+    },
+    {
+      "Codice": "A001",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 22,
+      "N rilievo": 15,
+      "Descrizione originale": "CIELO SBATTE :Applicare la gomma come su 86430 Beta  . Anche tra la parte motorizzata e la porta (per Info Paolo toso)"
+    },
+    {
+      "Codice": "A001",
+      "Commessa": "86430",
+      "File": "Giornale_Macchina_86430.xlsx",
+      "Foglio": "Foglio1",
+      "Riga Excel": 29,
+      "N rilievo": 24,
+      "Descrizione originale": "Soffietto a cielo  :   in prossimità del finecorsa, presenta un movimento eccessivamente rapido con urti e sbattimenti durante l'arresto, con conseguente rischio di danneggiamento della struttura"
+    },
+    {
+      "Codice": "A005",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 56,
+      "N rilievo": 49,
+      "Descrizione originale": "Asse Z cade di 0,7mm con spegnimento ausigliari"
+    },
+    {
+      "Codice": "A005",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 66,
+      "N rilievo": 60,
+      "Descrizione originale": "ASSE  Z  CADE DI 0.7MM CON SPEGNIMENTO AUSIGLIARI"
+    },
+    {
+      "Codice": "A010",
+      "Commessa": "84815",
+      "File": "Giornale_Macchina_84815.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 22,
+      "N rilievo": 15,
+      "Descrizione originale": "Soffieti a cielo (VERSIONE MANUALE) non testati ne elettricamente ne meccanicamente"
+    },
+    {
+      "Codice": "A010",
+      "Commessa": "84816",
+      "File": "Giornale_Macchina_84816.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 24,
+      "N rilievo": 17,
+      "Descrizione originale": "Soffieti a cielo (VERSIONE MOTORIZZATA) non testati ne elettricamente ne meccanicamente"
+    },
+    {
+      "Codice": "A010",
+      "Commessa": "86430",
+      "File": "Giornale_Macchina_86430.xlsx",
+      "Foglio": "Foglio1",
+      "Riga Excel": 28,
+      "N rilievo": 23,
+      "Descrizione originale": "Soffietto a cielo  : non attualmente avviato non provato funzionamento"
+    },
+    {
+      "Codice": "A011",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 49,
+      "N rilievo": 42,
+      "Descrizione originale": "Portare esternamente sonda temperatura su coperchio Ram"
+    },
+    {
+      "Codice": "A011",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 23,
+      "N rilievo": 17,
+      "Descrizione originale": "Portare esternamente sonda temperatura su coperchio Ram"
+    },
+    {
+      "Codice": "A002",
+      "Commessa": "83860",
+      "File": "GIORNALE_MACCHINA_83860.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 38,
+      "N rilievo": 31,
+      "Descrizione originale": "mancano licenze Siemens"
+    },
+    {
+      "Codice": "A002",
+      "Commessa": "83860",
+      "File": "GIORNALE_MACCHINA_83860.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 41,
+      "N rilievo": 34,
+      "Descrizione originale": "Non sono state ordinate tutte le corrette licenze sfw. Gazzola emette modifica in data 03-12-2026"
+    },
+    {
+      "Codice": "A002",
+      "Commessa": "84816",
+      "File": "Giornale_Macchina_84816.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 41,
+      "N rilievo": 36,
+      "Descrizione originale": "licenze mancanti"
+    },
+    {
+      "Codice": "A002",
+      "Commessa": "86430",
+      "File": "Giornale_Macchina_86430.xlsx",
+      "Foglio": "Foglio1",
+      "Riga Excel": 19,
+      "N rilievo": 14,
+      "Descrizione originale": "licenze Mancanti"
+    },
+    {
+      "Codice": "A003",
+      "Commessa": "86752",
+      "File": "GIORNALE_MACCHINA_86752.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 23,
+      "N rilievo": 16,
+      "Descrizione originale": "da completare la registrazione delle licenze sfw sono state ordinate con modifica in data 03-12-2026"
+    },
+    {
+      "Codice": "A007",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 27,
+      "N rilievo": 21,
+      "Descrizione originale": "VELOCITA' IN JOG Da console:\nFeed in JOG Assi lineari Normale=F4800 Rapido=F20000, di standard era Normale=F10000 Rapido=F20000\nFeed in JOG Assi rotativi Normale=F1800 Rapido=F1800, aumentare il rapido"
+    },
+    {
+      "Codice": "A007",
+      "Commessa": "86430",
+      "File": "Giornale_Macchina_86430.xlsx",
+      "Foglio": "Foglio1",
+      "Riga Excel": 51,
+      "N rilievo": 46,
+      "Descrizione originale": "VELOCITA' IN JOG Da console:\nFeed in JOG Assi lineari Normale=F4000 Rapido=F20000, di standard era Normale=F10000 Rapido=F20000\nFeed in JOG Assi rotativi Normale=F1800 Rapido=F1800, aumentare il rapido"
+    },
+    {
+      "Codice": "A013",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 64,
+      "N rilievo": 58,
+      "Descrizione originale": "SCHEDA di collaudo Meccanica da completare"
+    },
+    {
+      "Codice": "A013",
+      "Commessa": "84816",
+      "File": "Giornale_Macchina_84816.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 60,
+      "N rilievo": 56,
+      "Descrizione originale": "Completare scheda di collaudo meccanica"
+    },
+    {
+      "Codice": "A015",
+      "Commessa": "84815",
+      "File": "Giornale_Macchina_84815.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 32,
+      "N rilievo": 25,
+      "Descrizione originale": "Calibrazione e misura utensili funziona solo con la collision in OFF , diversamente allarme collision .  Attenzione con collision in ON : reset e rilancio completa la misura ."
+    },
+    {
+      "Codice": "A015",
+      "Commessa": "84816",
+      "File": "Giornale_Macchina_84816.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 55,
+      "N rilievo": 51,
+      "Descrizione originale": "Se si lancia un programma di calibrazione e misura utensile la macchina si ferma con  all zona protezione , dopo reset e porta a  termione la misura."
+    },
+    {
+      "Codice": "A015",
+      "Commessa": "84816",
+      "File": "Giornale_Macchina_84816.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 64,
+      "N rilievo": 60,
+      "Descrizione originale": "Selezionando un programma di misurazione utensile partendo da ciclo cambio utensile, il programma si ferma rilevando una collisione tra utensile e cuboide del laser. Premendo RESET il ciclo riparte e viene eseguito correttamente"
+    },
+    {
+      "Codice": "A016",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 14,
+      "N rilievo": 7,
+      "Descrizione originale": "Campo di lavoro asse C da scheda particolarita +-360° in macchina +-270° . Tabelle compensazione da rivedere"
+    },
+    {
+      "Codice": "A016",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 13,
+      "N rilievo": 6,
+      "Descrizione originale": "CAMPO DI LAVORO ASSE C  NON CONGRUENTE CON SCHEDA PARTICOLARITA' +-360"
+    },
+    {
+      "Codice": "A018",
+      "Commessa": "83860",
+      "File": "GIORNALE_MACCHINA_83860.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 39,
+      "N rilievo": 32,
+      "Descrizione originale": "aggiornamento sfw plc da farsi in centiere"
+    },
+    {
+      "Codice": "A018",
+      "Commessa": "86752",
+      "File": "GIORNALE_MACCHINA_86752.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 21,
+      "N rilievo": 14,
+      "Descrizione originale": "aggiornamento plc da farsi in cantiere"
+    },
+    {
+      "Codice": "A021",
+      "Commessa": "86430",
+      "File": "Giornale_Macchina_86430.xlsx",
+      "Foglio": "Foglio1",
+      "Riga Excel": 17,
+      "N rilievo": 13,
+      "Descrizione originale": "Impianto spray mist da completare . Utilizzarto condotto previsto per passaggio cavi test svasatura  vedi condotti aria esterna"
+    },
+    {
+      "Codice": "A021",
+      "Commessa": "86430",
+      "File": "Giornale_Macchina_86430.xlsx",
+      "Foglio": "Foglio1",
+      "Riga Excel": 42,
+      "N rilievo": 37,
+      "Descrizione originale": "Spray Mist da completare e collaudare. Attualmente il tubo si ferma all interno della testa"
+    },
+    {
+      "Codice": "A022",
+      "Commessa": "83860",
+      "File": "GIORNALE_MACCHINA_83860.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 16,
+      "N rilievo": 9,
+      "Descrizione originale": "Tappi fronte mandrino sfiorano I coni vicini di 2mm circa durante il cambio utensile"
+    },
+    {
+      "Codice": "A022",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 61,
+      "N rilievo": 54,
+      "Descrizione originale": "SOSTITUIRE TAPPO CON QUELLI DA INCASSO interferenza con CAMBIO UTENSILI"
+    },
+    {
+      "Codice": "A023",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 19,
+      "N rilievo": 12,
+      "Descrizione originale": "Comparso allarme 704002 apertura cassetto non possibile"
+    },
+    {
+      "Codice": "A023",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 19,
+      "N rilievo": 12,
+      "Descrizione originale": "Comparso allarme 704002 apertura cassetto non possibile"
+    },
+    {
+      "Codice": "A024",
+      "Commessa": "86407",
+      "File": "GIORNALE_MACCHINA_86407.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 51,
+      "N rilievo": 44,
+      "Descrizione originale": "Cordini di sicurezza su pompa olio"
+    },
+    {
+      "Codice": "A024",
+      "Commessa": "86412",
+      "File": "GIORNALE_MACCHINA_86412.XLSX",
+      "Foglio": "Punti Aperti",
+      "Riga Excel": 38,
+      "N rilievo": 32,
+      "Descrizione originale": "Cordini di sicurezza su pompa olio"
+    }
+  ],
+  "instructions": [
+    {
+      "Tema": "Scopo",
+      "Regola": "Dizionario iniziale proposto; nessuna regola validata. T = normalizzazione termini; A = proposta di gruppo, non fusione automatica."
+    },
+    {
+      "Tema": "Origini",
+      "Regola": "Otto giornali HAWX E2, report del 04/12/2026 e documenti tecnici locali del progetto. SharePoint non consultato: connessione assente."
+    },
+    {
+      "Tema": "Importazione",
+      "Regola": "I conteggi sono tutte le descrizioni non vuote del primo foglio da riga 7, inclusi standard. Non equivalgono alle 196 righe del report. Leggere intestazioni, non posizioni fisse."
+    },
+    {
+      "Tema": "Normalizzazione",
+      "Regola": "Unicode, minuscole, spazi, refusi espliciti, confini parola; preservare codici, assi, segni, valori, stati, condizioni, configurazioni e negazioni."
+    },
+    {
+      "Tema": "Gruppi",
+      "Regola": "Stesso componente + sintomo + contesto. Conservare descrizione originale, ID fonte e revisione del dizionario. Separare manutenzione, richieste, non conformità e collaudi incompleti."
+    },
+    {
+      "Tema": "Conteggi",
+      "Regola": "Righe e commesse distinte sono misure separate. Riscontri mirati: non rappresentano una classificazione esaustiva delle 338 descrizioni. Non esposto = gruppo non identificato come voce autonoma nel report."
+    },
+    {
+      "Tema": "SharePoint",
+      "Regola": "Importare il CSV in lista Microsoft Lists; validare le regole con referente tecnico; usare codice stabile, stato, revisione, fonte, modello macchina, approvatore e data. Esportare solo regole approvate per Python."
+    },
+    {
+      "Tema": "Sicurezza",
+      "Regola": "Non equiparare ON/OFF, porte aperte/chiuse, assi o codici allarme diversi; mai usare equivalenze per alterare parametri macchina."
+    }
+  ]
+}

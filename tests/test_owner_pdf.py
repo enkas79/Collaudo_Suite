@@ -206,17 +206,17 @@ def test_missing_or_empty_owner_column_warns_without_blocking(tmp_path: Path) ->
 
 def test_owner_aggregation_single_multiple_and_exports(tmp_path: Path) -> None:
     assert ExcelAnalyzer._aggregate_owners([]) == "N/D"
-    base_kwargs = dict(
-        file_path="f.xlsx",
-        file_name="f.xlsx",
-        sheet="Punti Aperti",
-        row_index=13,
-        excel_row=14,
-        target_col_index=1,
-        cell="B14",
-        original_text="x",
-        normalized_text="x",
-    )
+    base_kwargs = {
+        "file_path": "f.xlsx",
+        "file_name": "f.xlsx",
+        "sheet": "Punti Aperti",
+        "row_index": 13,
+        "excel_row": 14,
+        "target_col_index": 1,
+        "cell": "B14",
+        "original_text": "x",
+        "normalized_text": "x",
+    }
     single_recs = [RowRecord(**base_kwargs, owner="Mario Rossi"), RowRecord(**base_kwargs, owner="Mario Rossi"), RowRecord(**base_kwargs, owner="")]
     assert ExcelAnalyzer._aggregate_owners(single_recs) == "Mario Rossi"
 

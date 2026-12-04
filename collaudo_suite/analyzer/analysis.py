@@ -7,6 +7,8 @@ from collections.abc import Callable
 from datetime import datetime
 from statistics import mean
 
+import numpy as np
+
 from .data_loader import ExcelDataLoader
 from .excel_utils import cell_to_indices, col_to_index, index_to_col
 from .models import AnalysisParams, AnalysisReport, RowRecord
@@ -89,7 +91,7 @@ class ExcelAnalyzer:
 
         if not params.files:
             raise ValueError("Seleziona almeno un file Excel.")
-        if params.algorithm not in {"semantico", "combinato", "fuzzy", "jaccard"}:
+        if params.algorithm not in {"semantico", "ibrido", "combinato", "fuzzy", "jaccard"}:
             raise ValueError("Motore di analisi non riconosciuto.")
         if not (0 <= params.threshold <= 100):
             raise ValueError("La soglia deve essere compresa tra 0 e 100.")
@@ -98,8 +100,11 @@ class ExcelAnalyzer:
         if params.owner_min_row < 1:
             raise ValueError("La riga minima responsabile deve essere almeno 1.")
 
-        normalizer = TextNormalizer(stemming=params.stemming if params.algorithm != "semantico" else False,
-                                    use_nltk=params.algorithm != "semantico")
+        is_vector_engine = params.algorithm in {"semantico", "ibrido"}
+        normalizer = TextNormalizer(
+            stemming=params.stemming if not is_vector_engine else False,
+            use_nltk=not is_vector_engine,
+        )
         if normalizer.warning:
             self._warn(normalizer.warning)
 
@@ -131,6 +136,9 @@ class ExcelAnalyzer:
         self._concept_suggestions = {}
         self._decisions = {}
         self._group_assignments = {}
+        self._hybrid_result = None
+        self._breton_dictionary = None
+
         if params.algorithm == "semantico":
             from .memory import AssociationMemory
             from .semantic import (
@@ -183,6 +191,131 @@ class ExcelAnalyzer:
                 if self._concepts and not params.keyword.strip():
                     self._suggest_concepts(encoder, dictionary, records, params.threshold)
                 del encoder
+
+        elif params.algorithm == "ibrido":
+            from .ai_engine.cache_manager import AICacheManager
+            from .ai_engine.config import load_ai_config
+            from .ai_engine.dictionary_manager import BretonDictionaryManager
+            from .ai_engine.embedding_engine import UnifiedEmbeddingEngine
+            from .ai_engine.hybrid_engine import HybridAIEngine
+            from .memory import AssociationMemory
+
+            if len(records) > 20000:
+                raise ValueError("Modalita AI ibrida: massimo 20.000 righe per analisi.")
+
+            ai_cfg = load_ai_config()
+            ai_cfg.active_mode = (params.ai_mode or ai_cfg.active_mode).upper()
+            ai_cfg.embedding_model = params.embedding_model or ai_cfg.embedding_model
+            ai_cfg.llm_model = params.llm_model or ai_cfg.llm_model
+            ai_cfg.llm_enabled = bool(params.llm_enabled)
+            ai_cfg.device = (params.ai_device or ai_cfg.device).upper()
+            ai_cfg.threads = max(1, int(params.ai_threads or ai_cfg.threads))
+            ai_cfg.similarity_threshold = params.threshold
+            ai_cfg.classification_threshold = int(params.ai_class_threshold)
+            ai_cfg.enable_cache = bool(params.ai_use_cache)
+
+            breton_dict = BretonDictionaryManager(params.dictionary_path)
+            self._breton_dictionary = breton_dict
+            memory_enabled = bool(params.use_memory and not params.keyword.strip())
+            metadata.update(
+                ai_mode=ai_cfg.active_mode,
+                embedding_model=ai_cfg.get_embedding_spec().display_name,
+                embedding_license=ai_cfg.get_embedding_spec().license,
+                llm_model=ai_cfg.get_llm_spec().display_name if ai_cfg.llm_enabled else "Disattivato",
+                llm_license=ai_cfg.get_llm_spec().license if ai_cfg.llm_enabled else "N/A",
+                ai_device_requested=ai_cfg.device,
+                ai_threads=ai_cfg.threads,
+                dictionary=str(breton_dict.csv_dict.path),
+                dictionary_breton=str(breton_dict.breton_path),
+                dictionary_sha256=breton_dict.combined_sha256,
+                dictionary_active_rules=len(breton_dict.csv_dict.aliases) + len(breton_dict.term_rules),
+                dictionary_total_rows=breton_dict.csv_dict.total_rows,
+                dictionary_inactive_rows=breton_dict.csv_dict.inactive_rows,
+                memory_enabled=memory_enabled,
+            )
+            self.log(
+                f"Dizionario integrato: CSV ({len(breton_dict.csv_dict.aliases)} regole) + "
+                f"Breton ({len(breton_dict.term_rules)} regole termini, {len(breton_dict.concept_rules)} proposte).\n"
+            )
+            if memory_enabled:
+                memory = AssociationMemory(params.memory_path or None)
+                from .memory import key
+                self._decisions = memory.load()
+                saved_concepts = memory.concepts()
+                self._concept_names = {i: c["name"] for i, c in saved_concepts.items()}
+                self._concepts = {key(t): i for i, c in saved_concepts.items() for t in c["members"]}
+                metadata.update(
+                    concepts_count=len(saved_concepts),
+                    concept_members_count=len(self._concepts),
+                    memory_path=str(memory.path),
+                    memory_confirmed=sum(v == 1 for v in self._decisions.values()),
+                    memory_rejected=sum(v == -1 for v in self._decisions.values()),
+                )
+
+            cache = AICacheManager(enabled=ai_cfg.enable_cache)
+            if records and params.keyword.strip():
+                self.status(f"Calcolo embedding ({ai_cfg.embedding_model})...")
+                emb_engine = UnifiedEmbeddingEngine(
+                    ai_cfg,
+                    custom_model_dir=params.model_dir,
+                    cache=cache,
+                    dictionary_sha256=breton_dict.combined_sha256,
+                )
+                self._semantic_texts = [breton_dict.normalize_text(r.original_text) for r in records]
+                self._semantic_keyword = breton_dict.normalize_text(params.keyword)
+                doc_vecs, emb_info = emb_engine.encode(
+                    self._semantic_texts,
+                    is_query=False,
+                    check_stop=self._check_stop,
+                    update_progress=lambda n: self.progress(30 + min(25, int(n / max(len(records), 1) * 25))),
+                )
+                kw_vec, _ = emb_engine.encode([self._semantic_keyword], is_query=True, check_stop=self._check_stop)
+                self._semantic_vectors = np.vstack([doc_vecs, kw_vec]) if len(doc_vecs) else kw_vec
+                self.warnings.extend(emb_info.warnings or [])
+                metadata.update(
+                    ai_device_used=emb_info.device_used,
+                    embedding_dimensions=emb_info.dimensions,
+                )
+            elif records:
+                hybrid_engine = HybridAIEngine(
+                    ai_cfg,
+                    breton_dict,
+                    custom_embedding_dir=params.model_dir,
+                    custom_llm_dir=params.llm_model_dir,
+                    cache=cache,
+                    log=self.log,
+                    progress=self.progress,
+                    status=self.status,
+                    check_stop=self._check_stop,
+                )
+                hres = hybrid_engine.run_hybrid_clustering(
+                    [r.original_text for r in records],
+                    threshold=params.threshold,
+                    min_occurrences=params.min_occurrences,
+                    decisions=self._decisions,
+                    concepts=self._concepts,
+                )
+                self._hybrid_result = hres
+                self._semantic_texts = hres.normalized_texts
+                self._semantic_vectors = hres.vectors
+                self.warnings.extend(hres.warnings)
+                metadata.update(
+                    ai_device_used=hres.embedding_info.device_used,
+                    embedding_dimensions=hres.embedding_info.dimensions,
+                    llm_active=hres.llm_active,
+                    llm_device_used=hres.llm_device_used,
+                    llm_calls=hres.llm_calls,
+                    ai_peak_ram_mb=hres.peak_ram_mb,
+                    ai_elapsed_sec=hres.elapsed_sec,
+                    ai_cache_hits=hres.cache_stats.get("embedding_hits", 0) + hres.cache_stats.get("llm_hits", 0),
+                    ai_cache_misses=hres.cache_stats.get("embedding_misses", 0) + hres.cache_stats.get("llm_misses", 0),
+                    ai_executive_summary=hres.executive_summary,
+                )
+                metadata["dictionary_rows_changed"] = sum(
+                    t != breton_dict.csv_dict.clean(r.original_text)
+                    for r, t in zip(records, self._semantic_texts, strict=True)
+                )
+
         if params.keyword.strip():
             report = self._run_keyword(params, records, metadata)
         else:
@@ -195,7 +328,7 @@ class ExcelAnalyzer:
              "suggestion": self._concept_suggestions.get(key(r.original_text), '')}
             for i, r in enumerate(records)
         ]
-        if params.algorithm == "semantico" and not params.keyword.strip() and params.use_memory:
+        if params.algorithm in {"semantico", "ibrido"} and not params.keyword.strip() and params.use_memory:
             self._record_memory_outcomes(report, records)
         if self._concepts:
             # Detect any named concept split by technical guards or legacy decisions.
@@ -248,6 +381,19 @@ class ExcelAnalyzer:
             classification_rules=str(rules.path),
             classification_sha256=rules.sha256,
         )
+        hybrid_clf = None
+        extractions = {}
+        if params.algorithm == "ibrido" and self._breton_dictionary is not None:
+            from .ai_engine.technical_classifier import HybridTechnicalClassifier
+
+            hybrid_clf = HybridTechnicalClassifier(
+                rules,
+                self._breton_dictionary,
+                classification_threshold=params.ai_class_threshold,
+            )
+            if self._hybrid_result is not None:
+                extractions = self._hybrid_result.anomaly_extractions
+
         hits = {(r["PERCORSO_FILE"], r["FOGLIO"], r["CELLA"]) for r in report.detail} if params.keyword.strip() else None
         classifications = {}
         groups = {}
@@ -257,8 +403,11 @@ class ExcelAnalyzer:
             source = (r.file_path, r.sheet, r.cell)
             if hits is not None and source not in hits:
                 continue
-            norm = self._semantic_texts[i] if params.algorithm == "semantico" else r.original_text
-            info = rules.classify(r.original_text, norm)
+            norm = self._semantic_texts[i] if params.algorithm in {"semantico", "ibrido"} else r.original_text
+            if hybrid_clf is not None:
+                info = hybrid_clf.classify_record(r.original_text, norm, llm_info=extractions.get(i))
+            else:
+                info = rules.classify(r.original_text, norm)
             classifications[source] = info
             group = self._group_assignments.get(i)
             if group is not None:
@@ -268,6 +417,8 @@ class ExcelAnalyzer:
         for row in report.summary:
             if hits is not None:
                 row.update(classifications.get((row["PERCORSO_FILE"], row["FOGLIO"], row["CELLA"]), {}))
+            elif hybrid_clf is not None:
+                row.update(hybrid_clf.aggregate_group(groups.get(row["ID_GRUPPO"], [])))
             else:
                 row.update(rules.aggregate(groups.get(row["ID_GRUPPO"], [])))
 
@@ -345,16 +496,21 @@ class ExcelAnalyzer:
         max_logged_hits = 200
         for idx, record in enumerate(records):
             self._check_stop()
-            if params.algorithm == "semantico":
+            if params.algorithm in {"semantico", "ibrido"}:
                 from .semantic import compatible
                 from .semantic import score as semantic_score
+                conflict = (
+                    self._breton_dictionary.check_technical_conflict(record.original_text, params.keyword)
+                    if self._breton_dictionary is not None
+                    else None
+                )
                 score = (
                     semantic_score(
                         self._semantic_texts[idx],
                         self._semantic_keyword,
                         self._semantic_vectors[idx] @ self._semantic_vectors[-1],
                     )
-                    if compatible(record.original_text, params.keyword)
+                    if (compatible(record.original_text, params.keyword) and conflict is None)
                     else -1.0
                 )
             else:
@@ -379,7 +535,7 @@ class ExcelAnalyzer:
             if idx % 50 == 0 or idx == total - 1:
                 self.progress(
                     (60 + int((idx + 1) / total * 35))
-                    if params.algorithm == "semantico"
+                    if params.algorithm in {"semantico", "ibrido"}
                     else (35 + int((idx + 1) / total * 60))
                 )
 
@@ -421,6 +577,13 @@ class ExcelAnalyzer:
                 params.threshold, params.min_occurrences, self._check_stop,
                 lambda n: self.progress(60 + int(n / total_records * 35)),
                 decisions=self._decisions, originals=[r.original_text for r in records], concepts=self._concepts)
+        elif params.algorithm == "ibrido":
+            assert self._hybrid_result is not None
+            refined_groups = self._hybrid_result.refined_groups
+            compared = len(self._hybrid_result.pair_evaluations)
+            accepted = sum(1 for v in self._hybrid_result.pair_evaluations.values() if v.get("accorpare"))
+            if self._hybrid_result.executive_summary:
+                self.log("\n=== SINTESI TECNICA AI ===\n" + self._hybrid_result.executive_summary + "\n\n")
         else:
             pair_total = count_candidate_pairs(records, params.exhaustive_limit, params.max_bucket_size)
             if pair_total is None:
@@ -477,6 +640,7 @@ class ExcelAnalyzer:
 
         summary: list[dict[str, object]] = []
         detail: list[dict[str, object]] = []
+        cluster_vals = self._hybrid_result.cluster_validations if self._hybrid_result else {}
 
         for group_number, (representative_index, coherent_members) in enumerate(refined_groups, start=1):
             self._check_stop()
@@ -491,6 +655,8 @@ class ExcelAnalyzer:
             known_ids = {self._concepts[key(r.original_text)] for r in group_records if key(r.original_text) in self._concepts}
             concept_id = next(iter(known_ids)) if len(known_ids) == 1 else None
             concept_name = self._concept_names.get(concept_id, '')
+            val_ai = cluster_vals.get(group_number, {})
+            ai_synthetic = str(val_ai.get("descrizione_sintetica", "") or "").strip() if val_ai.get("valid_json") else ""
             scores_vs_rep: list[float] = []
             for idx, score in coherent_members:
                 self._group_assignments[idx] = group_number
@@ -505,14 +671,14 @@ class ExcelAnalyzer:
                         "RIGA": record.excel_row,
                         "CELLA": record.cell,
                         "TESTO_ORIGINALE": record.original_text,
-                        "TESTO_NORMALIZZATO": self._semantic_texts[idx] if params.algorithm == "semantico" else record.normalized_text,
+                        "TESTO_NORMALIZZATO": self._semantic_texts[idx] if params.algorithm in {"semantico", "ibrido"} else record.normalized_text,
                         "DATA": record.date_iso or "N/D",
                         "RESPONSABILE": record.owner or "N/D",
                         "SCORE_VS_RAPPRESENTANTE": round(score, 1),
                         "CODICI_TECNICI": ", ".join(sorted(record.technical_codes)),
                     }
                 )
-                if params.algorithm == "semantico":
+                if params.algorithm in {"semantico", "ibrido"}:
                     from .memory import pair
                     from .semantic import score as semantic_score
                     raw_score = semantic_score(self._semantic_texts[representative_index], self._semantic_texts[idx],
@@ -523,10 +689,11 @@ class ExcelAnalyzer:
                     detail[-1]["CONCETTO SUGGERITO"] = self._concept_suggestions.get(key(record.original_text), '')
 
             owners_summary = self._aggregate_owners(group_records)
+            group_label = concept_name or ai_synthetic or representative.original_text
             row = {
                 "ID_GRUPPO": group_number,
-                "CONCETTO PRINCIPALE DEL GRUPPO": concept_name or representative.original_text,
-                "CONCETTO BREVE": short_label(concept_name or representative.original_text),
+                "CONCETTO PRINCIPALE DEL GRUPPO": group_label,
+                "CONCETTO BREVE": short_label(group_label),
                 "CONCETTO VALIDATO": concept_name,
                 "RAPPRESENTANTE ORIGINALE": representative.original_text,
                 "NUMERO DI OCCORRENZE": len(coherent_members),
@@ -538,6 +705,10 @@ class ExcelAnalyzer:
                 "SCORE MEDIO VS RAPPRESENTANTE": round(mean(scores_vs_rep), 1) if scores_vs_rep else 0,
                 "CODICI_TECNICI": technical_codes,
             }
+            if val_ai.get("valid_json"):
+                row["SINTESI_LLM"] = ai_synthetic
+                row["INTERVENTO_LLM"] = str(val_ai.get("intervento_tipico", "") or "").strip()
+                row["NOTE_AI"] = str(val_ai.get("note_validazione", "") or "").strip()
             summary.append(row)
             self.log(
                 f"GRUPPO {group_number}: {row['CONCETTO PRINCIPALE DEL GRUPPO']}\n"
