@@ -11,6 +11,8 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from .analyzer.excel_utils import sanitize_spreadsheet_value
+
 
 @dataclass(slots=True)
 class ExternalControl:
@@ -85,7 +87,7 @@ _ILLEGAL_XML_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 
 def _clean_xlsx_text(value: str) -> str:
-    return _ILLEGAL_XML_RE.sub("", value)
+    return str(sanitize_spreadsheet_value(_ILLEGAL_XML_RE.sub("", value)))
 
 
 def _to_int(value: object, default: int = 1) -> int:

@@ -321,6 +321,8 @@ def cluster(texts, vectors, threshold, minimum, check_stop=lambda: None, update=
                 # Safe upper bound (the lexical contribution cannot exceed 20).
                 candidates = set(np.flatnonzero(SEMANTIC_WEIGHT * np.clip(cosines, 0, 1) * 100 + TEXT_WEIGHT * 100 + 1e-5 >= threshold).tolist())
                 candidates.update(confirmed.get(i, ()))
+                if keys[i] in concepts:
+                    candidates.update(concept_members.get(concepts[keys[i]], ()))
                 candidates.update(same_normalized[normalized[i]])
                 best, best_score = None, -1.0
                 for root, group in groups.items():

@@ -15,11 +15,12 @@ class HybridTechnicalClassifier:
         rules: ClassificationRules,
         dictionary: BretonDictionaryManager,
         *,
-        classification_threshold: int = 70,
+        classification_threshold: float = 0.70,
     ) -> None:
         self.rules = rules
         self.dictionary = dictionary
-        self.classification_threshold = classification_threshold
+        raw_thr = float(classification_threshold)
+        self.classification_threshold = raw_thr / 100.0 if raw_thr > 1.0 else max(0.0, min(1.0, raw_thr))
 
     def classify_record(
         self,
@@ -33,7 +34,7 @@ class HybridTechnicalClassifier:
 
         norm_res = self.dictionary.normalize(original_text)
         concetti_breton = ", ".join(norm_res.matched_concepts)
-        if not llm_info or not llm_info.get("valid_json"):
+        if not llm_info or not llm_info.get("valid_json") or llm_info.get("decision") == "REVIEW_REQUIRED":
             return {
                 "CATEGORIA PROPOSTA": base_cat,
                 "COMPONENTE_AI": "",
@@ -43,7 +44,8 @@ class HybridTechnicalClassifier:
                 "CONCETTO_DIZIONARIO_BRETON": concetti_breton,
             }
 
-        conf = float(llm_info.get("confidenza", 0.0) or 0.0)
+        raw_conf = float(llm_info.get("confidenza", 0.0) or 0.0)
+        conf = raw_conf / 100.0 if raw_conf > 1.0 else raw_conf
         llm_cat = str(llm_info.get("categoria_tecnica", "") or "").strip()
         final_cat = base_cat
         if conf >= self.classification_threshold and llm_cat and llm_cat.casefold() != "non classificata":

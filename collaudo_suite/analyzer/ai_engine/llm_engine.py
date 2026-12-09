@@ -20,6 +20,9 @@ from .prompts import (
     PROMPT_VERSION,
     build_anomaly_analysis_prompt,
     build_cluster_validation_prompt,
+    build_error_anomaly_result,
+    build_error_cluster_result,
+    build_error_pair_result,
     build_executive_summary_prompt,
     build_pair_evaluation_prompt,
     extract_json_object,
@@ -135,6 +138,7 @@ class LocalLLMEngine:
         *,
         json_schema: dict[str, Any] | None = None,
         max_new_tokens: int | None = None,
+        timeout_sec: float | None = None,
         check_stop: Callable[[], None] = lambda: None,
     ) -> str:
         check_stop()
@@ -158,13 +162,21 @@ class LocalLLMEngine:
             except Exception:
                 pass
 
+        limit_sec = float(
+            timeout_sec if timeout_sec is not None else getattr(self.config, "llm_timeout_sec", 45.0) or 45.0
+        )
+        deadline = time.monotonic() + max(0.05, limit_sec)
         stopped = {"flag": False}
+        timed_out = {"flag": False}
 
         def _streamer(_token: str) -> int:
             try:
                 check_stop()
             except Exception:
                 stopped["flag"] = True
+                return 1  # StreamingStatus.STOP
+            if time.monotonic() > deadline:
+                timed_out["flag"] = True
                 return 1  # StreamingStatus.STOP
             return 0  # StreamingStatus.RUNNING
 
@@ -174,6 +186,8 @@ class LocalLLMEngine:
         except Exception:
             if stopped["flag"]:
                 check_stop()
+            if timed_out["flag"]:
+                raise TimeoutError(f"Timeout generazione LLM superato ({limit_sec:.1f}s).") from None
             # Riprova senza structured_output_config se il backend/device non lo gradisce
             if json_schema is not None:
                 cfg.structured_output_config = None
@@ -181,6 +195,8 @@ class LocalLLMEngine:
             else:
                 raise
         check_stop()
+        if timed_out["flag"]:
+            raise TimeoutError(f"Timeout generazione LLM superato ({limit_sec:.1f}s).")
         if hasattr(result, "texts") and result.texts:
             return str(result.texts[0])
         return str(result)
@@ -208,9 +224,18 @@ class LocalLLMEngine:
                 return cached
 
         prompt = build_anomaly_analysis_prompt(original_text, normalized_text, dict_context)
-        raw = self._generate_raw(prompt, json_schema=ANOMALY_SCHEMA, check_stop=check_stop)
+        try:
+            raw = self._generate_raw(prompt, json_schema=ANOMALY_SCHEMA, check_stop=check_stop)
+        except Exception as exc:
+            if exc.__class__.__name__ in {"AnalysisCancelled", "InterruptedError"}:
+                raise
+            reason = f"Errore/timeout analisi anomalia LLM: {exc}"
+            self.warnings.append(reason)
+            return build_error_anomaly_result(original_text, reason)
         validated = validate_anomaly_payload(extract_json_object(raw), original_text)
-        if self.cache is not None and self.cache.enabled and ckey and validated.get("valid_json"):
+        if not validated.get("valid_json"):
+            self.warnings.append(f"Risposta LLM anomalia non valida ({validated.get('error_reason', '')}).")
+        elif self.cache is not None and self.cache.enabled and ckey:
             self.cache.put_llm(ckey, model_id=self.spec.id, task_type="anomaly", payload=validated)
         return validated
 
@@ -246,9 +271,18 @@ class LocalLLMEngine:
                 return cached
 
         prompt = build_pair_evaluation_prompt(text_a, norm_a, text_b, norm_b, dict_context, similarity_score)
-        raw = self._generate_raw(prompt, json_schema=PAIR_EVAL_SCHEMA, max_new_tokens=220, check_stop=check_stop)
+        try:
+            raw = self._generate_raw(prompt, json_schema=PAIR_EVAL_SCHEMA, max_new_tokens=220, check_stop=check_stop)
+        except Exception as exc:
+            if exc.__class__.__name__ in {"AnalysisCancelled", "InterruptedError"}:
+                raise
+            reason = f"Errore/timeout valutazione coppia LLM: {exc}"
+            self.warnings.append(reason)
+            return build_error_pair_result(reason)
         validated = validate_pair_payload(extract_json_object(raw))
-        if self.cache is not None and self.cache.enabled and ckey and validated.get("valid_json"):
+        if not validated.get("valid_json"):
+            self.warnings.append(f"Risposta LLM coppia non valida ({validated.get('error_reason', '')}).")
+        elif self.cache is not None and self.cache.enabled and ckey:
             self.cache.put_llm(ckey, model_id=self.spec.id, task_type="pair", payload=validated)
         return validated
 
@@ -275,9 +309,18 @@ class LocalLLMEngine:
                 return cached
 
         prompt = build_cluster_validation_prompt(representative_text, member_texts, dict_context)
-        raw = self._generate_raw(prompt, json_schema=CLUSTER_VALIDATION_SCHEMA, max_new_tokens=260, check_stop=check_stop)
+        try:
+            raw = self._generate_raw(prompt, json_schema=CLUSTER_VALIDATION_SCHEMA, max_new_tokens=260, check_stop=check_stop)
+        except Exception as exc:
+            if exc.__class__.__name__ in {"AnalysisCancelled", "InterruptedError"}:
+                raise
+            reason = f"Errore/timeout validazione gruppo LLM: {exc}"
+            self.warnings.append(reason)
+            return build_error_cluster_result(representative_text, reason)
         validated = validate_cluster_payload(extract_json_object(raw), representative_text)
-        if self.cache is not None and self.cache.enabled and ckey and validated.get("valid_json"):
+        if not validated.get("valid_json"):
+            self.warnings.append(f"Risposta LLM gruppo non valida ({validated.get('error_reason', '')}).")
+        elif self.cache is not None and self.cache.enabled and ckey:
             self.cache.put_llm(ckey, model_id=self.spec.id, task_type="cluster", payload=validated)
         return validated
 

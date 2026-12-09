@@ -1,0 +1,79 @@
+# Piano di Implementazione — Fase 1 (v2.4.2)
+
+Obiettivo: risoluzione completa e verificata delle criticità §4–§9 su branch `feat/phase1-hardening-v242`, senza aggiungere funzionalità estranee né alterare i contratti di compatibilità di Checklist, memoria validata, dizionario Breton ed export essenziali.
+
+---
+
+## Ordine di esecuzione per priorità
+
+### Incremento 1 — Sicurezza esportazioni Excel e CSV (§9) — *Priorità Critica*
+- **Moduli**: `collaudo_suite/analyzer/exporters.py`, `collaudo_suite/control_exchange.py`.
+- **Modifiche**:
+  - Introdurre `sanitize_spreadsheet_value(value, *, allow_formula=False)` per neutralizzare le stringhe potenzialmente interpretabili come formule (`=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, o spazi iniziali seguiti da `=`, `+`, `-`, `@`) prefissando `'`, rimuovendo i caratteri XML illegali.
+  - Preservare integralmente `int`, `float` (finiti) e `bool`, nonché eventuali formule applicative marcate esplicitamente (`allow_formula=True`).
+  - Applicare la sanitizzazione a tutti i fogli XLSX e file CSV in `exporters.py` e in `export_controls_xlsx()` in `control_exchange.py`.
+- **Verifica**: test di regressione su XLSX e CSV con payload `=CMD|...`, `+1+1`, `-2*3`, `@SUM(A1)`, `\t=1+1`, verifica integrità numeri reali e grafici.
+
+### Incremento 2 — Correzione filtro temporale e tracciamento record esclusi (§8) — *Priorità Alta*
+- **Moduli**: `collaudo_suite/analyzer/models.py`, `collaudo_suite/analyzer/data_loader.py`, `collaudo_suite/analyzer/analysis.py`.
+- **Modifiche**:
+  - Aggiungere su `AnalysisReport` e `LoadResult` / statistiche loader le raccolte tracciabili: `unverified_date_records` ("Anomalie senza data verificata"), `excluded_records` (record esclusi con `MOTIVO_ESCLUSIONE`, `DETTAGLIO`, origine `FILE`, `PERCORSO_FILE`, `FOGLIO`, `RIGA`, `CELLA`, `DATA_GREZZA`, `TESTO_ORIGINALE`), oltre ai conteggi dettagliati nei metadati (`excluded_unverified_date`, `excluded_future_date`, `excluded_out_of_period`, `excluded_empty_or_invalid_text`, `excluded_files_or_sheets`).
+  - In `data_loader.py`: distinguere esplicitamente `Colonna data assente`, `Data mancante`, `Data non interpretabile`, `Data futura`, `Fuori periodo`. Quando `period_months > 0`, i record senza data verificabile **non** entrano nelle statistiche del periodo e vengono registrati in `unverified_date_records` e `excluded_records`. Quando `period_months == 0`, i record senza data vengono analizzati (con stato data `"Non verificata"` segnalato nei metadati/avvisi) mentre eventuali date future restano comunque tracciate.
+  - Migliorare `_parse_cell_date_iso()` gestendo `datetime`/`date`/`pd.Timestamp`, seriali numerici Excel validi, formati ISO e italiani (`dd/mm/yyyy`, `dd-mm-yyyy`, `dd.mm.yyyy`), rifiutando stringhe numeriche ambigue o date fuori range realistico.
+- **Verifica**: test su colonna data assente, celle vuote, testo non interpretabile, formati IT/ISO, seriali Excel, date future, intervalli temporali attivi e `period_months=0`.
+
+### Incremento 3 — Validazione rigorosa risposte LLM e timeout (§4) — *Priorità Alta*
+- **Moduli**: `collaudo_suite/analyzer/ai_engine/prompts.py`, `config.py`, `llm_engine.py`, `technical_classifier.py`, `hybrid_engine.py`.
+- **Modifiche**:
+  - Aggiornare `PROMPT_VERSION = "1.2.0"`.
+  - `extract_json_object()`: rimuovere `<think>...</think>` e un eventuale blocco fence ` ```json ... ``` `; rifiutare testo estraneo prima/dopo il JSON; rifiutare `NaN`, `Infinity`, `-Infinity` tramite `parse_constant`; verificare che il risultato sia un `dict`.
+  - Validatori `validate_pair_payload()`, `validate_anomaly_payload()`, `validate_cluster_payload()`:
+    - Controllo rigoroso dei campi obbligatori (nessun campo mancante), tipo rigoroso (`isinstance(val, bool)` — mai `bool("false")`), rifiuto chiavi extra inattese (`additionalProperties`), confidenza strettamente numerica finita normalizzata internamente nella scala `[0.0, 1.0]` (`<= 1.0` già `0..1`, `(1.0, 100.0]` convertita dividendo per `100.0`, valori `<0` o `>100` o `bool` o `NaN` considerati invalidi).
+    - Esito decisionale tri-stato esplicito: `"decision"` in `{"ACCEPTED", "REJECTED", "REVIEW_REQUIRED"}`.
+    - In caso di errore di parsing, schema incompleto, tipo errato, `valid_json=False`, errore o timeout del modello: **`decision = "REVIEW_REQUIRED"`** e per `validate_cluster_payload()` **`coerente = False`** (mai auto-conferma).
+  - Aggiungere `llm_timeout_sec: float = 45.0` in `AIConfig` (`config.py`) e enforcement via `_streamer` + gestione `TimeoutError`/eccezioni in `llm_engine.py` restituendo fallback esplicito con `decision = "REVIEW_REQUIRED"` anziché propagare crash parziali o accettare output invalidi.
+  - Adeguare `technical_classifier.py` e `hybrid_engine.py` alla scala interna `[0.0, 1.0]` (convertendo `classification_threshold / 100.0` al confine di configurazione e `conf * 100.0` solo per display/score su scala `0..100`).
+- **Verifica**: test unitari su `"false"`, JSON vuoto, `NaN`, `Infinity`, confidenza `0..1` e `0..100` e fuori range, campi mancanti, campi extra, testo estraneo, tipi imprevisti, timeout ed errori pipeline LLM.
+
+### Incremento 4 — Precedenza memoria validata, anti-transitività e conflitti (§6) — *Priorità Alta*
+- **Moduli**: `collaudo_suite/analyzer/ai_engine/hybrid_engine.py`, `collaudo_suite/analyzer/semantic.py`, `collaudo_suite/analyzer/analysis.py`.
+- **Modifiche**:
+  - Formalizzare in `hybrid_engine.py` la gerarchia decisionale a 7 livelli:
+    1. Vincoli tecnici e incompatibilità esplicite (`compatible` + `dictionary.check_technical_conflict`).
+    2. Decisioni validate manualmente (`AssociationMemory.decisions`: `+1` / `-1`).
+    3. Concetti tecnici validati (`AssociationMemory.concepts`).
+    4. Dizionario tecnico Breton.
+    5. Similarità lessicale (`TEXT_WEIGHT * fuzzy`).
+    6. Similarità semantica tramite embedding (`SEMANTIC_WEIGHT * cosine`).
+    7. Valutazione LLM (solo per coppie non già decise dalla memoria o bloccate dai vincoli tecnici).
+  - Impedire che `borderline_pairs` invii all'LLM coppie già confermate manualmente (`decision == 1` o stesso concetto) e impedire che un verdetto LLM negi o scavalchi la memoria confermata o rifiuti manuali (`decision == -1` rimane sempre `-1.0`).
+  - Eseguire in `hybrid_engine.py` il seeding prioritario di `concept_members` e `confirmed` con verifica completa di tutti i cross-pair (`group_a x group_b`) evitando qualsiasi chiusura transitiva illegittima (`A~B`, `B~C`, `A!~C`).
+  - Rilevare e registrare i conflitti (`memory_conflicts`: memoria confermata vs vincolo tecnico o memoria vs valutazione/coerenza AI) per portarli in revisione.
+  - Verificare in `analysis.py::_filter_coherent_members` anche `compatible_for_comparison` per il motore classico.
+- **Verifica**: test su precedenza manuale vs LLM negativo, rifiuto manuale non riproposto, anti-transitività `A~B / B~C / A!~C` in `ibrido` e `semantico`, rilevazione conflitti.
+
+### Incremento 5 — Gestione gruppi incoerenti, conservazione anomalie isolate e UI Analyzer (§5, §7) — *Priorità Alta*
+- **Moduli**: `collaudo_suite/analyzer/models.py`, `hybrid_engine.py`, `analysis.py`, `exporters.py`, `app.py`.
+- **Modifiche**:
+  - In `hybrid_engine.py` e `analysis.py`:
+    - I gruppi con `coerente is False` o `decision != "ACCEPTED"` (o affetti da conflitto interno tra memoria/vincoli/LLM) **non** entrano in `report.summary`/`report.detail` come gruppi validati, ma vengono instradati in `report.review_groups` e `report.review_group_members`, con: `MOTIVAZIONE`, `STATO_VALIDAZIONE`, `ANOMALIE_INCOMPATIBILI`, `PROPOSTA_SUDDIVISIONE` (proposta automatica di sottogruppi coerenti **senza alterare la memoria validata**), e tracciabilità completa di ogni riga originale.
+    - Classificare ed esporre tutte le categorie su `AnalysisReport`: `isolated_records` (righe sotto `min_occurrences`, conservando categoria/origine), `critical_records` (record con categoria `Sicurezza` da `Regole_classificazione.json`), `unclassified_records` (record con categoria `"Non classificata"`), `unverified_date_records` (§8), `excluded_records` (§8).
+    - Rimuovere il ritorno anticipato prima della classificazione quando `total_records < min_occurrences`, garantendo contabilizzazione completa: `rows_grouped + rows_in_review_groups + rows_isolated == records_read`, mantenendo `report.has_results` legato a `bool(self.summary or self.detail)` per compatibilità con i test esistenti.
+  - In `exporters.py`:
+    - Nella vista **essenziale**, preservare invariata la struttura a 4 colonne (1 foglio/tabella/CSV).
+    - Nella vista **completa**, aggiungere fogli/sezioni/CSV per: `Gruppi da riesaminare` (`_gruppi_da_riesaminare.csv`), `Anomalie isolate` (`_isolate.csv`), `Anomalie critiche` (`_critiche.csv`), `Record non classificati` (`_non_classificati.csv`), `Anomalie senza data verificata` (`_senza_data.csv`), `Record esclusi` (`_esclusi.csv`) con motivazioni e totali riconciliati nei `Metadati`. *Nota*: evitare il nome esatto `"Da riesaminare"` / `_da_riesaminare.csv` per rispettare il contratto di `test_v20.py`.
+  - In `analyzer/app.py`:
+    - Aggiungere il tab `"Revisione gruppi e record"` in `AnalyzerWindow` (senza toccare `ChecklistWindow` e senza creare l'attributo `self.review_table` per rispettare `test_gui.py`), con sotto-schede per Gruppi da riesaminare (con visualizzazione motivazione, coppie incompatibili, proposta automatica di suddivisione, e pulsante **"Separa membri selezionati in memoria"** con conferma esplicita dell'operatore che salva separazioni `-1` in `AssociationMemory`), Anomalie isolate, Anomalie critiche, Non classificate, Senza data verificata, Record esclusi.
+- **Verifica**: test su gruppi incoerenti (esclusi da `summary`, presenti in `review_groups` con split proposal e separazione manuale in memoria), contabilizzazione 100% righe senza perdita di isolate, separazione UI senza rompere `test_gui.py` e `test_v20.py`.
+
+---
+
+## Versioning e verifica finale Fase 1 — `[x] Completato`
+
+1. `[x]` Aggiornamento `version.txt` da `2.4.1` a `2.4.2` e `PROMPT_VERSION = "1.2.0"`.
+2. `[x]` Implementazione completa incrementi 1–5 (§4–§9) + pannello UI `ReviewRecordsPanel` (`collaudo_suite/analyzer/review_ui.py`).
+3. `[x]` Esecuzione finale `ruff check collaudo_suite tests tools`: **All checks passed!** (0 errori).
+4. `[x]` Esecuzione finale `pytest -v`: **107 passed in 81.19s** (inclusi 7 nuovi test dedicati in `tests/test_phase1_hardening.py`).
+5. `[x]` Aggiornamento `docs/AUDIT_TECNICO.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/TEST_REPORT.md`.
+6. `[x]` Commit, merge in `master` e verifica finale repository.
+

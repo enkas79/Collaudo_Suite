@@ -131,11 +131,25 @@ class ExcelAnalyzer:
         self.warnings.extend(loader_warnings)
         self._check_stop()
 
+        self._unverified_date_records = list(getattr(loader, "unverified_date_records", []))
+        self._excluded_records = list(getattr(loader, "excluded_records", []))
+        self._exclusion_counts = dict(getattr(loader, "exclusion_counts", {}))
+        metadata.update(
+            excluded_records_count=len(self._excluded_records),
+            unverified_date_count=len(self._unverified_date_records),
+            excluded_missing_date_col=self._exclusion_counts.get("missing_date_col", 0),
+            excluded_missing_date=self._exclusion_counts.get("missing_date", 0),
+            excluded_invalid_date=self._exclusion_counts.get("invalid_date", 0),
+            excluded_future_date=self._exclusion_counts.get("future_date", 0),
+            excluded_out_of_period=self._exclusion_counts.get("out_of_period", 0),
+        )
+
         self._concepts = {}
         self._concept_names = {}
         self._concept_suggestions = {}
         self._decisions = {}
         self._group_assignments = {}
+        self._review_assignments = {}
         self._hybrid_result = None
         self._breton_dictionary = None
 
@@ -410,6 +424,7 @@ class ExcelAnalyzer:
         hits = {(r["PERCORSO_FILE"], r["FOGLIO"], r["CELLA"]) for r in report.detail} if params.keyword.strip() else None
         classifications = {}
         groups = {}
+        review_groups_cats: dict[str, list[dict[str, object]]] = {}
         # Usa il percorso completo per distinguere file omonimi in cartelle diverse.
         for i, r in enumerate(records):
             self._check_stop()
@@ -425,6 +440,10 @@ class ExcelAnalyzer:
             group = self._group_assignments.get(i)
             if group is not None:
                 groups.setdefault(group, []).append(info)
+            rev_group = self._review_assignments.get(i)
+            if rev_group is not None:
+                review_groups_cats.setdefault(rev_group, []).append(info)
+
         for row in report.detail:
             row.update(classifications.get((row["PERCORSO_FILE"], row["FOGLIO"], row["CELLA"]), {}))
         for row in report.summary:
@@ -435,10 +454,121 @@ class ExcelAnalyzer:
             else:
                 row.update(rules.aggregate(groups.get(row["ID_GRUPPO"], [])))
 
+        for row in report.review_group_members:
+            row.update(classifications.get((row["PERCORSO_FILE"], row["FOGLIO"], row["CELLA"]), {}))
+        for row in report.review_groups:
+            rev_id = row["ID_GRUPPO_REVISIONE"]
+            if hybrid_clf is not None:
+                row.update(hybrid_clf.aggregate_group(review_groups_cats.get(rev_id, [])))
+            else:
+                row.update(rules.aggregate(review_groups_cats.get(rev_id, [])))
+
+        isolated: list[dict[str, object]] = []
+        critical: list[dict[str, object]] = []
+        unclassified: list[dict[str, object]] = []
+        total_records = len(records)
+
+        if hits is None:
+            for i, r in enumerate(records):
+                source = (r.file_path, r.sheet, r.cell)
+                info = classifications.get(source, {"CATEGORIA PROPOSTA": "Non classificata"})
+                cat = str(info.get("CATEGORIA PROPOSTA", "Non classificata") or "Non classificata")
+                norm = self._semantic_texts[i] if params.algorithm in {"semantico", "ibrido"} else r.normalized_text
+                if i in self._group_assignments:
+                    origin = f"Raggruppata (Gruppo {self._group_assignments[i]})"
+                elif i in self._review_assignments:
+                    origin = f"Da riesaminare ({self._review_assignments[i]})"
+                else:
+                    origin = "Isolata"
+                    iso_reason = (
+                        f"Totale record utili ({total_records}) < minimo occorrenze ({params.min_occurrences})"
+                        if total_records < params.min_occurrences
+                        else f"Occorrenze nel cluster < {params.min_occurrences} o assenza di corrispondenze sopra soglia"
+                    )
+                    isolated.append(
+                        {
+                            "FILE": r.file_name,
+                            "PERCORSO_FILE": r.file_path,
+                            "FOGLIO": r.sheet,
+                            "RIGA": r.excel_row,
+                            "CELLA": r.cell,
+                            "TESTO_ORIGINALE": r.original_text,
+                            "TESTO_NORMALIZZATO": norm,
+                            "DATA": r.date_iso or "N/D",
+                            "STATO_DATA": r.date_status,
+                            "RESPONSABILE": r.owner or "N/D",
+                            "CATEGORIA PROPOSTA": cat,
+                            "CODICI_TECNICI": ", ".join(sorted(r.technical_codes)),
+                            "MOTIVO_ISOLAMENTO": iso_reason,
+                        }
+                    )
+
+                base_trace = {
+                    "ORIGINE_SEZIONE": origin,
+                    "FILE": r.file_name,
+                    "PERCORSO_FILE": r.file_path,
+                    "FOGLIO": r.sheet,
+                    "RIGA": r.excel_row,
+                    "CELLA": r.cell,
+                    "TESTO_ORIGINALE": r.original_text,
+                    "DATA": r.date_iso or "N/D",
+                    "RESPONSABILE": r.owner or "N/D",
+                    "CATEGORIA PROPOSTA": cat,
+                    "CODICI_TECNICI": ", ".join(sorted(r.technical_codes)),
+                }
+                if "sicurezza" in cat.casefold():
+                    critical.append(dict(base_trace))
+                if cat == "Non classificata":
+                    unclassified.append(dict(base_trace))
+        else:
+            for row in report.detail:
+                cat = str(row.get("CATEGORIA PROPOSTA", "Non classificata") or "Non classificata")
+                base_trace = {
+                    "ORIGINE_SEZIONE": "Ricerca keyword",
+                    "FILE": row.get("FILE", ""),
+                    "PERCORSO_FILE": row.get("PERCORSO_FILE", ""),
+                    "FOGLIO": row.get("FOGLIO", ""),
+                    "RIGA": row.get("RIGA", ""),
+                    "CELLA": row.get("CELLA", ""),
+                    "TESTO_ORIGINALE": row.get("TESTO TROVATO", ""),
+                    "DATA": row.get("DATA", "N/D"),
+                    "RESPONSABILE": row.get("RESPONSABILE", "N/D"),
+                    "CATEGORIA PROPOSTA": cat,
+                    "CODICI_TECNICI": row.get("CODICI_TECNICI", ""),
+                }
+                if "sicurezza" in cat.casefold():
+                    critical.append(dict(base_trace))
+                if cat == "Non classificata":
+                    unclassified.append(dict(base_trace))
+
+        report.isolated_records = isolated
+        report.critical_records = critical
+        report.unclassified_records = unclassified
+        report.metadata.update(
+            rows_isolated=len(isolated),
+            rows_in_review_groups=len(report.review_group_members),
+            rows_not_grouped=len(isolated) + len(report.review_group_members),
+            review_groups_count=len(report.review_groups),
+            critical_records_count=len(critical),
+            unclassified_records_count=len(unclassified),
+            unverified_date_count=len(report.unverified_date_records),
+            excluded_records_count=len(report.excluded_records),
+            memory_conflicts_count=len(report.memory_conflicts),
+            accounted_eligible_rows=(
+                len(report.detail) + len(report.review_group_members) + len(isolated)
+                if hits is None
+                else len(report.detail)
+            ),
+        )
+
     def _record_memory_outcomes(self, report, records):
         from .memory import key
         from .semantic import compatible
         indexes = {key(r.original_text): i for i, r in enumerate(records)}
+        seen_conflicts = {
+            (str(c.get("tipo", "")), str(c.get("testo_a", "")), str(c.get("testo_b", "")))
+            for c in report.memory_conflicts
+        }
         for (a, b), decision in sorted(self._decisions.items()):
             if a not in indexes or b not in indexes:
                 continue
@@ -457,10 +587,22 @@ class ExcelAnalyzer:
                                        "DECISIONE": "Confermata" if decision == 1 else "Rifiutata",
                                        "GRUPPO A": group_a or "N/D", "GRUPPO B": group_b or "N/D",
                                        "ESITO": outcome})
+            if outcome in {"CONFLITTO", "Non uniti: incompatibilita tecnica"}:
+                ck = ("decisione_vs_esito", a, b)
+                if ck not in seen_conflicts:
+                    seen_conflicts.add(ck)
+                    report.memory_conflicts.append({
+                        "tipo": "conflitto_memoria",
+                        "testo_a": a,
+                        "testo_b": b,
+                        "decisione_memoria": "Confermata" if decision == 1 else "Rifiutata",
+                        "dettaglio": outcome,
+                    })
         unresolved = sum(r["DECISIONE"] == "Confermata" and r["ESITO"] != "Stesso gruppo" for r in report.memory_rows)
         report.metadata.update(memory_pairs_found=len(report.memory_rows), memory_confirmed_not_grouped=unresolved,
                                memory_confirmed_grouped=sum(r["ESITO"] == "Stesso gruppo" for r in report.memory_rows),
-                               memory_rejections_respected=sum(r["ESITO"] == "Separati" for r in report.memory_rows))
+                               memory_rejections_respected=sum(r["ESITO"] == "Separati" for r in report.memory_rows),
+                               memory_conflicts_count=len(report.memory_conflicts))
         if unresolved:
             message = f"{unresolved} associazioni confermate non compaiono nello stesso gruppo: controllare il foglio Memoria (vincoli tecnici, coerenza del gruppo o minimo occorrenze)."
             report.warnings.append(message)
@@ -565,6 +707,8 @@ class ExcelAnalyzer:
             metadata={**metadata, "records_read": len(records), "hits": len(hits)},
             warnings=self.warnings.copy(),
             errors=self.errors.copy(),
+            unverified_date_records=list(self._unverified_date_records),
+            excluded_records=list(self._excluded_records),
         )
 
     def _run_clustering(self, params: AnalysisParams, records: list[RowRecord], metadata: dict[str, object]) -> AnalysisReport:
@@ -572,18 +716,16 @@ class ExcelAnalyzer:
         eligible_files = len({r.file_path for r in records})
         self.log(f"Confronto righe utili: {total_records}\n")
 
-        if total_records < params.min_occurrences:
-            self.progress(100)
-            self.status("Completato.")
-            self.log("Righe insufficienti rispetto a Min Occorrenze.\n")
-            return AnalysisReport(
-                mode="no_keywords",
-                metadata={**metadata, "records_read": total_records, "groups": 0},
-                warnings=self.warnings.copy(),
-                errors=self.errors.copy(),
-            )
+        refined_groups: list[tuple[int, list[tuple[int, float]]]] = []
+        compared = 0
+        accepted = 0
 
-        if params.algorithm == "semantico":
+        if total_records < params.min_occurrences:
+            self.log(
+                f"Righe utili ({total_records}) inferiori a Min Occorrenze ({params.min_occurrences}): "
+                "i record vengono conservati nelle anomalie isolate.\n"
+            )
+        elif params.algorithm == "semantico":
             from .semantic import cluster
             self.status("Raggruppamento semantico...")
             refined_groups, compared, accepted = cluster(self._semantic_texts, self._semantic_vectors,
@@ -605,8 +747,6 @@ class ExcelAnalyzer:
                 self.log(f"Coppie candidate stimate: {pair_total}\n")
 
             uf = UnionFind(total_records)
-            compared = 0
-            accepted = 0
 
             self.status("Confronto similarita...")
             for i, j in candidate_pairs(records, params.exhaustive_limit, params.max_bucket_size):
@@ -640,7 +780,6 @@ class ExcelAnalyzer:
 
             self.status("Costruzione gruppi...")
             raw_groups = [idxs for idxs in uf.groups().values() if len(idxs) >= params.min_occurrences]
-            refined_groups: list[tuple[int, list[tuple[int, float]]]] = []
             for indexes in raw_groups:
                 self._check_stop()
                 representative_index = self._choose_medoid(indexes, records, params.algorithm)
@@ -653,9 +792,16 @@ class ExcelAnalyzer:
 
         summary: list[dict[str, object]] = []
         detail: list[dict[str, object]] = []
+        review_groups: list[dict[str, object]] = []
+        review_group_members: list[dict[str, object]] = []
         cluster_vals = self._hybrid_result.cluster_validations if self._hybrid_result else {}
+        group_diags = self._hybrid_result.group_diagnostics if self._hybrid_result else {}
+        memory_conflicts = [dict(c) for c in (self._hybrid_result.memory_conflicts if self._hybrid_result else [])]
 
-        for group_number, (representative_index, coherent_members) in enumerate(refined_groups, start=1):
+        valid_group_number = 0
+        review_group_counter = 0
+
+        for raw_idx, (representative_index, coherent_members) in enumerate(refined_groups, start=1):
             self._check_stop()
             group_records = [records[idx] for idx, _ in coherent_members]
             representative = records[representative_index]
@@ -663,21 +809,95 @@ class ExcelAnalyzer:
             file_count = len({r.file_path for r in group_records})
             sheet_count = len({r.sheet for r in group_records})
             technical_codes = ", ".join(sorted({code for r in group_records for code in r.technical_codes}))
+            owners_summary = self._aggregate_owners(group_records)
 
             from .memory import key
             known_ids = {self._concepts[key(r.original_text)] for r in group_records if key(r.original_text) in self._concepts}
             concept_id = next(iter(known_ids)) if len(known_ids) == 1 else None
             concept_name = self._concept_names.get(concept_id, '')
-            val_ai = cluster_vals.get(group_number, {})
+            val_ai = cluster_vals.get(raw_idx, {})
+            diag = group_diags.get(raw_idx, {})
             ai_synthetic = str(val_ai.get("descrizione_sintetica", "") or "").strip() if val_ai.get("valid_json") else ""
+
+            if diag:
+                is_coherent = bool(diag.get("coherent", True))
+                val_status = str(diag.get("validation_status") or "ACCEPTED")
+            elif val_ai:
+                val_dec = val_ai.get("decision")
+                if val_dec is None and val_ai.get("valid_json") is True:
+                    val_dec = "ACCEPTED" if val_ai.get("coerente") is True else "REVIEW_REQUIRED"
+                is_coherent = (val_ai.get("coerente") is True) and (val_dec == "ACCEPTED")
+                val_status = str(val_dec or "REVIEW_REQUIRED")
+            else:
+                is_coherent = True
+                val_status = "ACCEPTED"
+
+            if not is_coherent:
+                review_group_counter += 1
+                rev_id = f"REV-{review_group_counter}"
+                motivation = str(
+                    diag.get("motivation")
+                    or val_ai.get("note_validazione")
+                    or val_ai.get("error_reason")
+                    or "Gruppo dichiarato incoerente o da verificare."
+                ).strip()
+                incompat = "; ".join(diag.get("incompatible_pairs", [])) or "N/D"
+                split_summary = str(diag.get("split_summary") or "").strip()
+                split_groups = diag.get("split_proposal_groups") or []
+                proposed_concept = concept_name or ai_synthetic or representative.original_text
+
+                for idx, sc in coherent_members:
+                    self._review_assignments[idx] = rev_id
+                    record = records[idx]
+                    review_group_members.append(
+                        {
+                            "ID_GRUPPO_REVISIONE": rev_id,
+                            "FILE": record.file_name,
+                            "PERCORSO_FILE": record.file_path,
+                            "FOGLIO": record.sheet,
+                            "RIGA": record.excel_row,
+                            "CELLA": record.cell,
+                            "TESTO_ORIGINALE": record.original_text,
+                            "TESTO_NORMALIZZATO": self._semantic_texts[idx] if params.algorithm in {"semantico", "ibrido"} else record.normalized_text,
+                            "DATA": record.date_iso or "N/D",
+                            "RESPONSABILE": record.owner or "N/D",
+                            "SCORE_VS_RAPPRESENTANTE": round(sc, 1),
+                            "STATO_VALIDAZIONE": val_status,
+                            "CODICI_TECNICI": ", ".join(sorted(record.technical_codes)),
+                        }
+                    )
+
+                review_groups.append(
+                    {
+                        "ID_GRUPPO_REVISIONE": rev_id,
+                        "CONCETTO PROPOSTO": proposed_concept,
+                        "RAPPRESENTANTE ORIGINALE": representative.original_text,
+                        "NUMERO DI OCCORRENZE": len(coherent_members),
+                        "STATO_VALIDAZIONE": val_status,
+                        "MOTIVAZIONE": motivation,
+                        "ANOMALIE_INCOMPATIBILI": incompat,
+                        "PROPOSTA_SUDDIVISIONE": split_summary or "Nessuna suddivisione proposta",
+                        "PROPOSTA_SUDDIVISIONE_GRUPPI": split_groups,
+                        "FILE COINVOLTI": file_count,
+                        "DATA PIU RECENTE": latest_date or "N/D",
+                        "RESPONSABILE": owners_summary,
+                        "CODICI_TECNICI": technical_codes,
+                    }
+                )
+                self._warn(
+                    f"Gruppo {rev_id} escluso dai validati ({val_status}, {len(coherent_members)} occ.): {motivation}"
+                )
+                continue
+
+            valid_group_number += 1
             scores_vs_rep: list[float] = []
             for idx, score in coherent_members:
-                self._group_assignments[idx] = group_number
+                self._group_assignments[idx] = valid_group_number
                 record = records[idx]
                 scores_vs_rep.append(score)
                 detail.append(
                     {
-                        "ID_GRUPPO": group_number,
+                        "ID_GRUPPO": valid_group_number,
                         "FILE": record.file_name,
                         "PERCORSO_FILE": record.file_path,
                         "FOGLIO": record.sheet,
@@ -701,10 +921,9 @@ class ExcelAnalyzer:
                     detail[-1]["CONCETTO VALIDATO"] = self._concept_names.get(self._concepts.get(key(record.original_text)), '')
                     detail[-1]["CONCETTO SUGGERITO"] = self._concept_suggestions.get(key(record.original_text), '')
 
-            owners_summary = self._aggregate_owners(group_records)
             group_label = concept_name or ai_synthetic or representative.original_text
             row = {
-                "ID_GRUPPO": group_number,
+                "ID_GRUPPO": valid_group_number,
                 "CONCETTO PRINCIPALE DEL GRUPPO": group_label,
                 "CONCETTO BREVE": short_label(group_label),
                 "CONCETTO VALIDATO": concept_name,
@@ -717,6 +936,7 @@ class ExcelAnalyzer:
                 "FOGLI COINVOLTI": sheet_count,
                 "SCORE MEDIO VS RAPPRESENTANTE": round(mean(scores_vs_rep), 1) if scores_vs_rep else 0,
                 "CODICI_TECNICI": technical_codes,
+                "STATO_VALIDAZIONE": val_status,
             }
             if val_ai.get("valid_json"):
                 row["SINTESI_LLM"] = ai_synthetic
@@ -724,13 +944,13 @@ class ExcelAnalyzer:
                 row["NOTE_AI"] = str(val_ai.get("note_validazione", "") or "").strip()
             summary.append(row)
             self.log(
-                f"GRUPPO {group_number}: {row['CONCETTO PRINCIPALE DEL GRUPPO']}\n"
+                f"GRUPPO {valid_group_number}: {row['CONCETTO PRINCIPALE DEL GRUPPO']}\n"
                 f"  Occorrenze: {len(coherent_members)} | Data piu recente: {row['DATA PIU RECENTE']} | "
                 f"Responsabile: {owners_summary} | Score medio: {row['SCORE MEDIO VS RAPPRESENTANTE']}\n\n"
             )
 
         if not summary:
-            self.log("Nessun gruppo trovato con i parametri attuali.\n")
+            self.log("Nessun gruppo validato trovato con i parametri attuali.\n")
 
         self.progress(100)
         self.status("Completato.")
@@ -750,6 +970,11 @@ class ExcelAnalyzer:
             },
             warnings=self.warnings.copy(),
             errors=self.errors.copy(),
+            review_groups=review_groups,
+            review_group_members=review_group_members,
+            unverified_date_records=list(self._unverified_date_records),
+            excluded_records=list(self._excluded_records),
+            memory_conflicts=memory_conflicts,
         )
 
     @staticmethod
@@ -769,6 +994,13 @@ class ExcelAnalyzer:
                 coherent.append((idx, 100.0))
                 continue
             record = records[idx]
+            if not compatible_for_comparison(
+                representative.tokens,
+                record.tokens,
+                representative.normalized_text,
+                record.normalized_text,
+            ):
+                continue
             if not numerically_compatible(representative.original_text, record.original_text):
                 continue
             score = calculate_similarity(

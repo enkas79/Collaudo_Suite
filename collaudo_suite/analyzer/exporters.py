@@ -12,7 +12,7 @@ from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from .excel_utils import force_extension
+from .excel_utils import force_extension, sanitize_spreadsheet_rows
 from .models import AnalysisReport
 
 _ILLEGAL_XML_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
@@ -70,7 +70,21 @@ _METADATA_LABELS = {
     "hits": "Corrispondenze trovate",
     "groups": "Gruppi individuati",
     "rows_grouped": "Righe raggruppate",
+    "rows_isolated": "Anomalie isolate",
+    "rows_in_review_groups": "Righe in gruppi da riesaminare",
     "rows_not_grouped": "Righe non raggruppate",
+    "review_groups_count": "Gruppi da riesaminare",
+    "critical_records_count": "Anomalie critiche (Sicurezza)",
+    "unclassified_records_count": "Record non classificati",
+    "unverified_date_count": "Anomalie senza data verificata",
+    "excluded_records_count": "Record esclusi (totali)",
+    "excluded_missing_date_col": "Esclusi: colonna data assente",
+    "excluded_missing_date": "Esclusi: data mancante",
+    "excluded_invalid_date": "Esclusi: data non interpretabile",
+    "excluded_future_date": "Esclusi: data futura",
+    "excluded_out_of_period": "Esclusi: fuori periodo",
+    "memory_conflicts_count": "Conflitti memoria / regole",
+    "accounted_eligible_rows": "Righe ammissibili contabilizzate",
     "pairs_compared": "Coppie confrontate",
     "pairs_accepted": "Coppie associate",
     "memory_enabled": "Memoria associazioni attiva",
@@ -112,6 +126,13 @@ def _clean_xml_text(value: object) -> object:
 
 def _clean_rows_for_xml(rows: list[dict[str, object]]) -> list[dict[str, object]]:
     return [{k: _clean_xml_text(v) for k, v in row.items()} for row in rows]
+
+
+def _review_group_table_rows(report: AnalysisReport) -> list[dict[str, object]]:
+    return [
+        {k: v for k, v in row.items() if k != "PROPOSTA_SUDDIVISIONE_GRUPPI"}
+        for row in report.review_groups
+    ]
 
 
 def extension_from_filter(selected_filter: str) -> str:
@@ -158,8 +179,14 @@ def _summary_kpis(report: AnalysisReport) -> list[tuple[str, str]]:
     if report.mode == "with_keywords":
         kpis.append(("Corrispondenze", str(meta.get("hits", len(report.summary)))))
     else:
-        kpis.append(("Gruppi trovati", str(meta.get("groups", len(report.summary)))))
+        kpis.append(("Gruppi validati", str(meta.get("groups", len(report.summary)))))
         kpis.append(("Righe raggruppate", str(meta.get("rows_grouped", len(report.detail)))))
+        if report.review_groups:
+            kpis.append(("Da riesaminare", str(len(report.review_groups))))
+        if report.isolated_records:
+            kpis.append(("Isolate", str(len(report.isolated_records))))
+    if report.excluded_records:
+        kpis.append(("Escluse", str(len(report.excluded_records))))
     kpis.append(("Avvisi", str(len(report.warnings))))
     return kpis
 
@@ -360,7 +387,7 @@ def _add_excel_summary_chart(writer: pd.ExcelWriter, summary_df: pd.DataFrame) -
 
 def _export_xlsx(report: AnalysisReport, path: str, *, essential: bool = False) -> list[str]:
     summary_source = _essential_summary_rows(report) if essential else report.summary
-    summary_df = pd.DataFrame(_clean_rows_for_xml(summary_source))
+    summary_df = pd.DataFrame(sanitize_spreadsheet_rows(summary_source))
 
     with pd.ExcelWriter(path, engine="openpyxl") as writer:
         if not summary_df.empty:
@@ -368,15 +395,26 @@ def _export_xlsx(report: AnalysisReport, path: str, *, essential: bool = False) 
         else:
             pd.DataFrame([{"MESSAGGIO": "Nessun risultato"}]).to_excel(writer, sheet_name="Sintesi", index=False)
         if not essential:
-            detail_df = pd.DataFrame(_clean_rows_for_xml(report.detail))
-            metadata_df = pd.DataFrame(_clean_rows_for_xml(_metadata_rows(report)))
-            if not detail_df.empty:
-                detail_df.to_excel(writer, sheet_name="Dettaglio", index=False)
+            extra_sheets = [
+                ("Dettaglio", report.detail),
+                ("Gruppi da riesaminare", _review_group_table_rows(report)),
+                ("Membri riesame", report.review_group_members),
+                ("Anomalie isolate", report.isolated_records),
+                ("Anomalie critiche", report.critical_records),
+                ("Non classificate", report.unclassified_records),
+                ("Anomalie senza data verificata", report.unverified_date_records),
+                ("Record esclusi", report.excluded_records),
+                ("Conflitti memoria", report.memory_conflicts),
+                ("Memoria", report.memory_rows),
+                ("Concetti", report.concept_rows),
+            ]
+            for sheet_name, rows_data in extra_sheets:
+                if rows_data:
+                    pd.DataFrame(sanitize_spreadsheet_rows(rows_data)).to_excel(
+                        writer, sheet_name=sheet_name, index=False
+                    )
+            metadata_df = pd.DataFrame(sanitize_spreadsheet_rows(_metadata_rows(report)))
             metadata_df.to_excel(writer, sheet_name="Metadati", index=False)
-            if report.memory_rows:
-                pd.DataFrame(_clean_rows_for_xml(report.memory_rows)).to_excel(writer, sheet_name="Memoria", index=False)
-            if report.concept_rows:
-                pd.DataFrame(_clean_rows_for_xml(report.concept_rows)).to_excel(writer, sheet_name="Concetti", index=False)
         for sheet in writer.book.worksheets:
             _style_excel_sheet(sheet)
         if not essential and report.mode == "no_keywords":
@@ -388,28 +426,35 @@ def _export_csv(report: AnalysisReport, path: str, *, essential: bool = False) -
     base = Path(path)
     saved: list[str] = []
     summary_source = _essential_summary_rows(report) if essential else report.summary
-    summary_rows = summary_source if summary_source else [{"MESSAGGIO": "Nessun risultato"}]
+    summary_rows = sanitize_spreadsheet_rows(summary_source) if summary_source else [{"MESSAGGIO": "Nessun risultato"}]
     pd.DataFrame(summary_rows).to_csv(base, index=False, encoding="utf-8-sig")
     saved.append(str(base))
     if essential:
         return saved
 
-    if report.detail:
-        detail_path = base.with_name(base.stem + "_dettaglio.csv")
-        pd.DataFrame(report.detail).to_csv(detail_path, index=False, encoding="utf-8-sig")
-        saved.append(str(detail_path))
+    extra_csvs = [
+        ("_dettaglio.csv", report.detail),
+        ("_gruppi_da_riesaminare.csv", _review_group_table_rows(report)),
+        ("_membri_riesame.csv", report.review_group_members),
+        ("_isolate.csv", report.isolated_records),
+        ("_critiche.csv", report.critical_records),
+        ("_non_classificate.csv", report.unclassified_records),
+        ("_senza_data_verificata.csv", report.unverified_date_records),
+        ("_esclusi.csv", report.excluded_records),
+        ("_conflitti_memoria.csv", report.memory_conflicts),
+        ("_memoria.csv", report.memory_rows),
+        ("_concetti.csv", report.concept_rows),
+    ]
+    for suffix, rows_data in extra_csvs:
+        if rows_data:
+            target = base.with_name(base.stem + suffix)
+            pd.DataFrame(sanitize_spreadsheet_rows(rows_data)).to_csv(target, index=False, encoding="utf-8-sig")
+            saved.append(str(target))
 
-    if report.memory_rows:
-        memory_path = base.with_name(base.stem + "_memoria.csv")
-        pd.DataFrame(report.memory_rows).to_csv(memory_path, index=False, encoding="utf-8-sig")
-        saved.append(str(memory_path))
-
-    if report.concept_rows:
-        concept_path = base.with_name(base.stem + "_concetti.csv")
-        pd.DataFrame(report.concept_rows).to_csv(concept_path, index=False, encoding="utf-8-sig")
-        saved.append(str(concept_path))
     metadata_path = base.with_name(base.stem + "_metadati.csv")
-    pd.DataFrame(_metadata_rows(report)).to_csv(metadata_path, index=False, encoding="utf-8-sig")
+    pd.DataFrame(sanitize_spreadsheet_rows(_metadata_rows(report))).to_csv(
+        metadata_path, index=False, encoding="utf-8-sig"
+    )
     saved.append(str(metadata_path))
     return saved
 
@@ -459,21 +504,25 @@ def _export_txt(report: AnalysisReport, path: str, *, essential: bool = False) -
             handle.writelines(f"{key}: {value}\n" for key, value in row.items())
             handle.write("-" * 80 + "\n")
 
-        if report.detail:
-            handle.write("\nDETTAGLIO\n")
-            handle.write("-" * 80 + "\n")
-            for row in report.detail:
-                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
-        if report.memory_rows:
-            handle.write("\nMEMORIA ASSOCIAZIONI\n")
-            handle.write("-" * 80 + "\n")
-            for row in report.memory_rows:
-                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
-        if report.concept_rows:
-            handle.write("\nCONCETTI\n")
-            handle.write("-" * 80 + "\n")
-            for row in report.concept_rows:
-                handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
+        txt_sections = [
+            ("DETTAGLIO", report.detail),
+            ("GRUPPI DA RIESAMINARE", _review_group_table_rows(report)),
+            ("MEMBRI GRUPPI DA RIESAMINARE", report.review_group_members),
+            ("ANOMALIE ISOLATE", report.isolated_records),
+            ("ANOMALIE CRITICHE (SICUREZZA)", report.critical_records),
+            ("RECORD NON CLASSIFICATI", report.unclassified_records),
+            ("ANOMALIE SENZA DATA VERIFICATA", report.unverified_date_records),
+            ("RECORD ESCLUSI", report.excluded_records),
+            ("CONFLITTI MEMORIA / REGOLE", report.memory_conflicts),
+            ("MEMORIA ASSOCIAZIONI", report.memory_rows),
+            ("CONCETTI", report.concept_rows),
+        ]
+        for title, rows_data in txt_sections:
+            if rows_data:
+                handle.write(f"\n{title}\n")
+                handle.write("-" * 80 + "\n")
+                for row in rows_data:
+                    handle.write(" | ".join(f"{key}: {value}" for key, value in row.items()) + "\n")
     return [path]
 
 
@@ -556,17 +605,22 @@ def _export_docx(report: AnalysisReport, path: str, *, essential: bool = False) 
     doc.add_heading("Sintesi", level=1)
     _add_docx_table(doc, _clean_rows_for_xml(report.summary), font_pt=Pt(8), header_rgb=RGBColor(0xFF, 0xFF, 0xFF))
 
-    if report.detail:
-        doc.add_heading("Dettaglio", level=1)
-        _add_docx_table(doc, _clean_rows_for_xml(report.detail), font_pt=Pt(7.5), header_rgb=RGBColor(0xFF, 0xFF, 0xFF))
-
-    if report.memory_rows:
-        doc.add_heading("Memoria associazioni", level=1)
-        _add_docx_table(doc, _clean_rows_for_xml(report.memory_rows), font_pt=Pt(8), header_rgb=RGBColor(0xFF, 0xFF, 0xFF))
-
-    if report.concept_rows:
-        doc.add_heading("Concetti", level=1)
-        _add_docx_table(doc, _clean_rows_for_xml(report.concept_rows), font_pt=Pt(8), header_rgb=RGBColor(0xFF, 0xFF, 0xFF))
+    docx_sections = [
+        ("Dettaglio", report.detail, Pt(7.5)),
+        ("Gruppi da riesaminare", _review_group_table_rows(report), Pt(7.5)),
+        ("Anomalie isolate", report.isolated_records, Pt(7.5)),
+        ("Anomalie critiche (Sicurezza)", report.critical_records, Pt(7.5)),
+        ("Record non classificati", report.unclassified_records, Pt(7.5)),
+        ("Anomalie senza data verificata", report.unverified_date_records, Pt(7.5)),
+        ("Record esclusi", report.excluded_records, Pt(7.5)),
+        ("Conflitti memoria / regole", report.memory_conflicts, Pt(8)),
+        ("Memoria associazioni", report.memory_rows, Pt(8)),
+        ("Concetti", report.concept_rows, Pt(8)),
+    ]
+    for title, rows_data, pt in docx_sections:
+        if rows_data:
+            doc.add_heading(title, level=1)
+            _add_docx_table(doc, _clean_rows_for_xml(rows_data), font_pt=pt, header_rgb=RGBColor(0xFF, 0xFF, 0xFF))
 
     if report.warnings:
         doc.add_heading("Avvisi", level=1)
@@ -848,6 +902,79 @@ def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -
         story.append(tbl)
     else:
         story.append(p("Nessun gruppo o risultato trovato.", body_style))
+
+    def _append_pdf_section(title: str, rows_data: list[dict[str, object]], cols_spec: list[tuple[str, str, float, ParagraphStyle]]) -> None:
+        if not rows_data:
+            return
+        story.extend([Spacer(1, 3 * mm), p(title, h2_style)])
+        active = [c for c in cols_spec if c[0] in rows_data[0]]
+        if not active:
+            active = [(k, k, (277.0 / max(len(rows_data[0]), 1)) * mm, cell_style) for k in list(rows_data[0].keys())[:6]]
+        sec_data = [[p(lbl, th_style) for _, lbl, _, _ in active]]
+        sec_extra = []
+        for idx_r, row_d in enumerate(rows_data[:120], start=1):
+            sec_data.append([p(row_d.get(k, ""), st) for k, _, _, st in active])
+            if idx_r % 2 == 0:
+                sec_extra.append(("BACKGROUND", (0, idx_r), (-1, idx_r), colors.HexColor("#F8FAFC")))
+        sec_tbl = Table(sec_data, colWidths=[w for _, _, w, _ in active], repeatRows=1, splitByRow=True)
+        sec_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A5F")),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
+            *sec_extra,
+        ]))
+        story.append(sec_tbl)
+
+    if not essential:
+        _append_pdf_section(
+            "Gruppi da riesaminare",
+            _review_group_table_rows(report),
+            [
+                ("ID_GRUPPO_REVISIONE", "ID", 18 * mm, center_style),
+                ("CONCETTO PROPOSTO", "Concetto proposto", 72 * mm, cell_style),
+                ("STATO_VALIDAZIONE", "Stato", 28 * mm, center_style),
+                ("NUMERO DI OCCORRENZE", "Occ.", 14 * mm, center_style),
+                ("MOTIVAZIONE", "Motivazione", 75 * mm, cell_style),
+                ("PROPOSTA_SUDDIVISIONE", "Proposta suddivisione", 70 * mm, cell_style),
+            ],
+        )
+        _append_pdf_section(
+            "Anomalie isolate",
+            report.isolated_records,
+            [
+                ("FILE", "File", 38 * mm, cell_style),
+                ("CELLA", "Cella", 15 * mm, center_style),
+                ("TESTO_ORIGINALE", "Anomalia", 110 * mm, cell_style),
+                ("DATA", "Data", 22 * mm, center_style),
+                ("CATEGORIA PROPOSTA", "Categoria", 42 * mm, cell_style),
+                ("MOTIVO_ISOLAMENTO", "Motivo", 50 * mm, cell_style),
+            ],
+        )
+        _append_pdf_section(
+            "Anomalie senza data verificata",
+            report.unverified_date_records,
+            [
+                ("FILE", "File", 40 * mm, cell_style),
+                ("CELLA", "Cella", 15 * mm, center_style),
+                ("TESTO_ORIGINALE", "Anomalia", 115 * mm, cell_style),
+                ("DATA_GREZZA", "Data grezza", 30 * mm, center_style),
+                ("MOTIVO", "Motivo", 52 * mm, cell_style),
+                ("INCLUSA_IN_ANALISI", "Inclusa", 25 * mm, center_style),
+            ],
+        )
+        _append_pdf_section(
+            "Record esclusi",
+            report.excluded_records,
+            [
+                ("FILE", "File", 40 * mm, cell_style),
+                ("CELLA", "Cella", 15 * mm, center_style),
+                ("TESTO_ORIGINALE", "Anomalia", 125 * mm, cell_style),
+                ("DATA_GREZZA", "Data grezza", 32 * mm, center_style),
+                ("MOTIVO_ESCLUSIONE", "Motivo esclusione", 65 * mm, cell_style),
+            ],
+        )
 
     ai_summary = str(report.metadata.get("ai_executive_summary", "") or "").strip()
     if not essential and ai_summary:

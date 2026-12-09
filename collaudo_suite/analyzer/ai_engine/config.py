@@ -104,6 +104,7 @@ class AIConfig:
     enable_cache: bool = True
     max_llm_pairs_hybrid: int = 80
     max_llm_clusters_hybrid: int = 40
+    llm_timeout_sec: float = 45.0
     uncertainty_margin_low: float = 15.0
     uncertainty_margin_high: float = 8.0
     models_dir: str = "models"
@@ -289,6 +290,7 @@ def load_ai_config(path: str | Path | None = None) -> AIConfig:
         enable_cache=bool(merged.get("enable_cache", True)),
         max_llm_pairs_hybrid=max(5, int(merged.get("max_llm_pairs_hybrid", 80))),
         max_llm_clusters_hybrid=max(5, int(merged.get("max_llm_clusters_hybrid", 40))),
+        llm_timeout_sec=max(5.0, float(merged.get("llm_timeout_sec", 45.0))),
         uncertainty_margin_low=float(merged.get("uncertainty_margin_low", 15.0)),
         uncertainty_margin_high=float(merged.get("uncertainty_margin_high", 8.0)),
         models_dir=str(merged.get("models_dir", "models")),

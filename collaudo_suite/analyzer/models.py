@@ -55,6 +55,8 @@ class RowRecord:
     technical_codes: set[str] = field(default_factory=set)
     date_iso: str | None = None
     owner: str = ""
+    raw_date: str = ""
+    date_status: str = "VERIFICATA"
 
 
 @dataclass(slots=True)
@@ -68,6 +70,14 @@ class AnalysisReport:
     review_rows: list[dict[str, Any]] = field(default_factory=list)
     memory_rows: list[dict[str, Any]] = field(default_factory=list)
     concept_rows: list[dict[str, Any]] = field(default_factory=list)
+    review_groups: list[dict[str, Any]] = field(default_factory=list)
+    review_group_members: list[dict[str, Any]] = field(default_factory=list)
+    isolated_records: list[dict[str, Any]] = field(default_factory=list)
+    critical_records: list[dict[str, Any]] = field(default_factory=list)
+    unclassified_records: list[dict[str, Any]] = field(default_factory=list)
+    unverified_date_records: list[dict[str, Any]] = field(default_factory=list)
+    excluded_records: list[dict[str, Any]] = field(default_factory=list)
+    memory_conflicts: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def has_results(self) -> bool:

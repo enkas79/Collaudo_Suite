@@ -571,7 +571,7 @@ class OptimizationRegressionTests(unittest.TestCase):
             self.assertEqual(len(report_serial.detail), 2)
             self.assertIn(today.isoformat(), {r["DATA"] for r in report_serial.detail})
 
-            # 2) Missing date_col Z with period_months=12 still analyzes rows without date
+            # 2) Missing date_col Z with period_months=12 excludes unverified-date rows from period stats and traces them (§8)
             report_missing_date = ExcelAnalyzer().run(
                 AnalysisParams(
                     files=[str(path)],
@@ -586,7 +586,10 @@ class OptimizationRegressionTests(unittest.TestCase):
                     stemming=False,
                 )
             )
-            self.assertEqual(len(report_missing_date.detail), 2)
+            self.assertEqual(len(report_missing_date.detail), 0)
+            self.assertEqual(len(report_missing_date.unverified_date_records), 2)
+            self.assertEqual(len(report_missing_date.excluded_records), 2)
+            self.assertEqual(report_missing_date.metadata["excluded_missing_date_col"], 2)
 
     def test_italian_accents_semantic_guards_and_cluster_seeding(self):
         import numpy as np

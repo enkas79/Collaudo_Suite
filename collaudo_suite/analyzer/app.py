@@ -52,6 +52,7 @@ from .ai_engine.model_installer import ensure_configured_ai_models, missing_ai_m
 from .exporters import export_report
 from .memory_ui import MemoryPanel
 from .models import AnalysisParams, AnalysisReport
+from .review_ui import ReviewRecordsPanel
 from .semantic import MODEL_FILE, SEED, TechnicalDictionary, default_model_dir
 from .worker import AnalysisWorker
 
@@ -497,6 +498,9 @@ class AnalyzerWindow(QMainWindow):
         self.tabs.addTab(controls_tab, "Controlli per Checklist")
         self.memory_panel = MemoryPanel(self)
         self.tabs.addTab(self.memory_panel, "Memoria associazioni")
+        self.review_records_panel = ReviewRecordsPanel(self)
+        self.review_records_panel.memory_updated.connect(self.memory_panel.refresh)
+        self.tabs.addTab(self.review_records_panel, "Revisione gruppi e record")
         content_layout.addWidget(self.tabs, 1)
 
         status = QFrame()
@@ -1177,6 +1181,8 @@ class AnalyzerWindow(QMainWindow):
         self.analysis_report = None
         self.memory_panel.set_report(None)
         self.memory_panel.set_busy(True)
+        self.review_records_panel.set_report(None)
+        self.review_records_panel.set_busy(True)
         self.txt_out.clear()
         self.controls_table.setRowCount(0)
         self._clear_chart()
@@ -1236,6 +1242,7 @@ class AnalyzerWindow(QMainWindow):
         self.analysis_report = report
         self._analysis_ended()
         self.memory_panel.set_report(report)
+        self.review_records_panel.set_report(report)
         self._refresh_model()
         self._refresh_dictionary()
         self._refresh_ai_status()
@@ -1243,7 +1250,18 @@ class AnalyzerWindow(QMainWindow):
             self.lbl_status.setText("Analisi interrotta.")
             return
         self.lbl_status.setText("Completato.")
-        self.btn_export.setEnabled(bool(report.has_results or report.metadata or report.warnings or report.errors))
+        self.btn_export.setEnabled(
+            bool(
+                report.has_results
+                or report.review_groups
+                or report.isolated_records
+                or report.excluded_records
+                or report.unverified_date_records
+                or report.metadata
+                or report.warnings
+                or report.errors
+            )
+        )
         if report.mode == "no_keywords" and report.summary:
             self.generate_embedded_chart(report.summary)
             self.tabs.setTabEnabled(1, True)
@@ -1251,6 +1269,8 @@ class AnalyzerWindow(QMainWindow):
         if self.controls_table.rowCount():
             self.btn_send_controls.setEnabled(True)
             self.tabs.setCurrentIndex(2)
+        elif report.review_groups or report.memory_conflicts:
+            self.tabs.setCurrentIndex(4)
 
     def _analysis_ended(self) -> None:
         self._update_telemetry()
@@ -1258,6 +1278,7 @@ class AnalyzerWindow(QMainWindow):
         self.btn_analyze.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.memory_panel.set_busy(False)
+        self.review_records_panel.set_busy(False)
 
     def _clear_chart(self) -> None:
         if self.canvas:
@@ -1500,6 +1521,10 @@ class AnalyzerWindow(QMainWindow):
                 self.analysis_report
                 and (
                     self.analysis_report.has_results
+                    or self.analysis_report.review_groups
+                    or self.analysis_report.isolated_records
+                    or self.analysis_report.excluded_records
+                    or self.analysis_report.unverified_date_records
                     or self.analysis_report.metadata
                     or self.analysis_report.warnings
                     or self.analysis_report.errors

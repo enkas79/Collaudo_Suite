@@ -159,18 +159,39 @@ def test_prompt_json_extraction_and_validation_guards():
     assert val["relazione"] == "correlata_differente"
     # Anche se LLM avesse scritto accorpare=true, la guardia lo forza False se relazione != equivalente
     assert val["accorpare"] is False
+    assert val["confidenza"] == 0.88
+    assert val["decision"] == "REJECTED"
 
     bad = validate_pair_payload(extract_json_object("non json {rotto"))
     assert bad["valid_json"] is False
     assert bad["relazione"] == "informazioni_insufficienti"
     assert bad["accorpare"] is False
+    assert bad["decision"] == "REVIEW_REQUIRED"
 
     anom = validate_anomaly_payload(None, "Soffietto danneggiato")
     assert anom["valid_json"] is False
     assert anom["sintomo"] == "Soffietto danneggiato"
+    assert anom["decision"] == "REVIEW_REQUIRED"
 
-    clust = validate_cluster_payload({"coerente": True, "descrizione_sintetica": "Soffietto a cielo"}, "fallback")
+    incomplete = validate_cluster_payload({"coerente": True, "descrizione_sintetica": "Soffietto a cielo"}, "fallback")
+    assert incomplete["valid_json"] is False
+    assert incomplete["coerente"] is False
+    assert incomplete["decision"] == "REVIEW_REQUIRED"
+
+    clust = validate_cluster_payload(
+        {
+            "coerente": True,
+            "descrizione_sintetica": "Soffietto a cielo",
+            "componenti_coinvolti": "Soffietto",
+            "sintesi_sintomo": "Urto",
+            "intervento_tipico": "Applicare gomma",
+            "note_validazione": "OK",
+        },
+        "fallback",
+    )
     assert clust["valid_json"] is True
+    assert clust["coerente"] is True
+    assert clust["decision"] == "ACCEPTED"
     assert clust["descrizione_sintetica"] == "Soffietto a cielo"
 
 
@@ -234,18 +255,20 @@ def test_hybrid_analyzer_end_to_end_with_stubs(tmp_path, monkeypatch):
                 return {
                     "relazione": "correlata_differente",
                     "accorpare": False,
-                    "confidenza": 92.0,
+                    "confidenza": 0.92,
                     "descrizione_comune": "",
                     "motivazione": "Mancanza ordine != registrazione incompleta",
                     "valid_json": True,
+                    "decision": "REJECTED",
                 }
             return {
                 "relazione": "equivalente",
                 "accorpare": True,
-                "confidenza": 90.0,
+                "confidenza": 0.90,
                 "descrizione_comune": "Urti soffietto a cielo",
                 "motivazione": "Stesso sintomo e componente",
                 "valid_json": True,
+                "decision": "ACCEPTED",
             }
 
         def validate_cluster(self, rep, members, ctx, **_kw):
@@ -258,6 +281,7 @@ def test_hybrid_analyzer_end_to_end_with_stubs(tmp_path, monkeypatch):
                 "intervento_tipico": "Applicare gomma paracolpi e regolare decelerazione",
                 "note_validazione": "Gruppo coerente verificato",
                 "valid_json": True,
+                "decision": "ACCEPTED",
             }
 
         def analyze_anomaly(self, orig, norm, ctx, **_kw):
@@ -271,8 +295,9 @@ def test_hybrid_analyzer_end_to_end_with_stubs(tmp_path, monkeypatch):
                 "intervento_correttivo": "Applicare gomma",
                 "descrizione_sintetica": "Urti soffietto a cielo",
                 "categoria_tecnica": "Meccanica",
-                "confidenza": 91.0,
+                "confidenza": 0.91,
                 "valid_json": True,
+                "decision": "ACCEPTED",
             }
 
         def summarize_report(self, top_groups, **_kw):
@@ -489,10 +514,11 @@ def test_hybrid_engine_auto_downloads_missing_llm_and_handles_offline(tmp_path, 
             return {
                 "relazione": "equivalente",
                 "accorpare": True,
-                "confidenza": 95.0,
+                "confidenza": 0.95,
                 "descrizione_comune": "Test",
                 "motivazione": "OK",
                 "valid_json": True,
+                "decision": "ACCEPTED",
             }
 
         def validate_cluster(self, rep, *_a, **_kw):
@@ -505,6 +531,7 @@ def test_hybrid_engine_auto_downloads_missing_llm_and_handles_offline(tmp_path, 
                 "intervento_tipico": "",
                 "note_validazione": "",
                 "valid_json": True,
+                "decision": "ACCEPTED",
             }
 
         def summarize_report(self, *_a, **_kw):

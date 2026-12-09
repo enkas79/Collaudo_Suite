@@ -1,0 +1,65 @@
+# Test Report — Collaudo Suite
+
+## 1. Baseline iniziale (pre-modifiche Fase 1)
+
+- **Branch**: `feat/phase1-hardening-v242` (da `master` @ `1b28130`, versione `2.4.1`)
+- **Data**: 2026-12-09
+- **Comando lint**: `.\.venv\Scripts\python.exe -m ruff check collaudo_suite tests tools`
+  - **Esito**: `All checks passed!` (0 errori)
+- **Comando test**: `.\.venv\Scripts\python.exe -m pytest -v`
+  - **Esito**: **100 passed in 56.73s**
+  - File eseguiti:
+    - `tests/test_ai_engine.py` (12 passed)
+    - `tests/test_cleanup_contracts.py` (4 passed)
+    - `tests/test_concepts.py` (4 passed)
+    - `tests/test_core.py` (31 passed)
+    - `tests/test_gui.py` (20 passed)
+    - `tests/test_memory.py` (6 passed)
+    - `tests/test_owner_pdf.py` (5 passed)
+    - `tests/test_semantic.py` (5 passed)
+    - `tests/test_updater.py` (8 passed)
+    - `tests/test_v20.py` (5 passed)
+
+---
+
+## 2. Copertura prevista per Fase 1 (`v2.4.2`)
+
+Ogni sezione §4–§9 sarà accompagnata da test automatici dedicati prima della chiusura della Fase 1:
+- **§4**: test rigorosi su parser/validatori JSON LLM (`"false"`, `NaN`, `Infinity`, confidenza scala `[0, 1]`, campi mancanti/extra, testo estraneo, tipi errati, `REVIEW_REQUIRED` su errore/timeout, `coerente=False` su fallback cluster).
+- **§5**: test gruppi incoerenti (`coerente=False` / `REVIEW_REQUIRED` esclusi da `summary`/`detail`, presenti in `review_groups`, motivazione, incompatibilità, proposta suddivisione non distruttiva su memoria, azione UI di separazione manuale).
+- **§6**: test precedenza memoria confermata su verdetto LLM contrario, rifiuto manuale rispettato, anti-transitività `A~B / B~C / A!~C` in `ibrido` e `semantico`, rilevazione conflitti.
+- **§7**: test conservazione anomalie isolate, contabilizzazione completa sorgenti (`grouped + review + isolated == records_read`), critiche (`Sicurezza`), non classificate, record esclusi, sezione report completo ed essenziali invariati.
+- **§8**: test filtro temporale su colonna data assente, data mancante, non interpretabile, formati IT/ISO, seriali Excel, data futura, sezione `"Anomalie senza data verificata"`.
+- **§9**: test anti formula-injection XLSX e CSV (`=`, `+`, `-`, `@`, `\t`, `\r`, spazi+formula) sia su `exporters.py` che su `control_exchange.py`, preservazione numeri e formule intenzionali.
+
+---
+
+## 3. Risultati post-implementazione Fase 1 (`v2.4.2`)
+
+- **Branch**: `feat/phase1-hardening-v242` (versione aggiornata a `2.4.2` in `version.txt`, `PROMPT_VERSION = "1.2.0"`).
+- **Data verifica finale**: 2026-12-09
+- **Comando lint**: `.\.venv\Scripts\python.exe -m ruff check collaudo_suite tests tools`
+  - **Esito**: **All checks passed!** (exit code `0`, 0 errori su tutto il repository).
+- **Comando test completo**: `.\.venv\Scripts\python.exe -m pytest -v`
+  - **Esito**: **107 passed in 81.19s (0:01:21)** (exit code `0`, `0 failed`).
+  - Riepilogo per file di test:
+    - `tests/test_ai_engine.py`: **12 passed**
+    - `tests/test_cleanup_contracts.py`: **4 passed**
+    - `tests/test_concepts.py`: **4 passed**
+    - `tests/test_core.py`: **31 passed**
+    - `tests/test_gui.py`: **20 passed**
+    - `tests/test_memory.py`: **6 passed**
+    - `tests/test_owner_pdf.py`: **5 passed**
+    - `tests/test_phase1_hardening.py`: **7 passed** *(nuova suite dedicata ai requisiti §4–§9 + UI `ReviewRecordsPanel`)*
+    - `tests/test_semantic.py`: **5 passed**
+    - `tests/test_updater.py`: **8 passed**
+    - `tests/test_v20.py`: **5 passed**
+
+### Verifica copertura per requisito (§4–§9)
+- **§4 (`test_prompts_reject_malformed_boolean_strings_nan_infinity_missing_extra_and_prose`, `test_llm_engine_timeout_and_runtime_error_produce_review_required_and_no_cache`, `test_ai_engine.py`)**: verificati rifiuto stringhe booleane (`"false"`), JSON vuoto/incompleto, `NaN`/`Infinity`, campi mancanti o extra, testo estraneo fuori JSON, scala interna `[0.0, 1.0]`, esiti `ACCEPTED`/`REJECTED`/`REVIEW_REQUIRED`, abort su timeout tramite `_streamer` e non-caching degli errori.
+- **§5 (`test_incoherent_group_excluded_from_validated_and_routed_to_review`, `test_gui_review_records_panel_and_manual_separation`)**: verificati esclusione dei gruppi incoerenti/da revisionare da `summary`/`detail`, instradamento in `review_groups`/`review_group_members`, motivazione, coppie incompatibili, proposta di suddivisione non distruttiva su memoria e separazione esplicita da UI (`AssociationMemory` aggiornata a `-1` solo su conferma).
+- **§6 (`test_memory_hierarchy_and_anti_transitivity_in_hybrid_engine`, `test_memory.py`, `test_semantic.py`)**: verificati precedenza della memoria confermata su LLM avverso, blocco su conflitto tecnico esplicito (`Porta cabina aperta` vs `chiusa` in `memory_conflicts`), anti-transitività `A~B / A!~C` e rispetto dei rifiuti manuali.
+- **§7 (`test_isolated_critical_unclassified_and_temporal_conservation_and_exports`, `test_v20.py`, `test_owner_pdf.py`)**: verificata conservazione integrale dei record (`grouped + review + isolated == records_read`), estrazione di `isolated_records`, `critical_records` (`Sicurezza`), `unclassified_records`, `excluded_records` ed export completi + essenziali a 4 colonne invariati.
+- **§8 (`test_isolated_critical_unclassified_and_temporal_conservation_and_exports`, `test_core.py`)**: verificati colonna data assente, celle vuote, date non interpretabili, formati IT/ISO, seriali Excel, date future, filtro periodo attivo e sezione `Anomalie senza data verificata`.
+- **§9 (`test_formula_injection_sanitized_in_xlsx_csv_and_control_exchange`)**: verificata neutralizzazione di `=`, `+`, `-`, `@`, `\t` in `exporters.py` (XLSX e CSV) e `control_exchange.py` (`export_controls_xlsx`), con preservazione dei tipi numerici e di `IntentionalFormula`.
+

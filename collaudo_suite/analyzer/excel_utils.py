@@ -57,6 +57,12 @@ def cell_to_indices(cell_str: str) -> tuple[int, int]:
 
 
 _KNOWN_EXTENSIONS = {".xlsx", ".xlsm", ".xls", ".csv", ".txt", ".docx", ".json", ".pdf"}
+_ILLEGAL_XML_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+class IntentionalFormula(str):
+    """Marcatore per formule generate intenzionalmente dall'applicazione (non dati importati)."""
 
 
 def force_extension(path: str, extension: str) -> str:
@@ -70,3 +76,35 @@ def force_extension(path: str, extension: str) -> str:
     if suffix in _KNOWN_EXTENSIONS:
         return str(p.with_suffix(extension))
     return f"{path}{extension}"
+
+
+def sanitize_spreadsheet_value(value: object, *, allow_formula: bool = False) -> object:
+    """Neutralizza stringhe potenzialmente interpretabili come formule in Excel/CSV.
+
+    Preserva i valori numerici legittimi (`int`, `float`, `bool`) e le formule
+    generate intenzionalmente (`IntentionalFormula` o `allow_formula=True`).
+    """
+    if isinstance(value, IntentionalFormula):
+        return _ILLEGAL_XML_CHARS_RE.sub("", str(value))
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if not isinstance(value, str):
+        return value
+
+    cleaned = _ILLEGAL_XML_CHARS_RE.sub("", value)
+    if not cleaned:
+        return cleaned
+
+    stripped = cleaned.lstrip(" \t\r\n")
+    if allow_formula and stripped.startswith("="):
+        return cleaned
+
+    if cleaned[0] in ("\t", "\r", "\n") or stripped.startswith(_FORMULA_PREFIXES):
+        return f"'{cleaned}"
+    return cleaned
+
+
+def sanitize_spreadsheet_rows(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Applica la sanitizzazione XML e anti formula-injection a una lista di righe dizionario."""
+    return [{k: sanitize_spreadsheet_value(v) for k, v in row.items()} for row in rows]
+
