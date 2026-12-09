@@ -48,11 +48,57 @@ from ..pdf_viewer import show_guide_pdf
 from ..styles import ANALYZER_QSS, enable_styled_combo_popup
 from .ai_engine.benchmark import run_benchmark_suite
 from .ai_engine.config import load_ai_config, save_ai_config
+from .ai_engine.model_installer import ensure_configured_ai_models, missing_ai_models
 from .exporters import export_report
 from .memory_ui import MemoryPanel
 from .models import AnalysisParams, AnalysisReport
 from .semantic import MODEL_FILE, SEED, TechnicalDictionary, default_model_dir
 from .worker import AnalysisWorker
+
+
+class ModelInstallWorker(QThread):
+    """Scarica e installa automaticamente i modelli AI mancanti fuori dal thread GUI."""
+
+    log_message = Signal(str)
+    status_update = Signal(str)
+    progress_update = Signal(int)
+    install_finished = Signal(object)
+    install_failed = Signal(str)
+
+    def __init__(
+        self,
+        ai_config,
+        *,
+        include_embedding: bool = True,
+        include_llm: bool = True,
+        silent: bool = True,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.ai_config = ai_config
+        self.include_embedding = include_embedding
+        self.include_llm = include_llm
+        self.silent = silent
+
+    def _check_stop(self) -> None:
+        if self.isInterruptionRequested():
+            raise InterruptedError("Download modelli AI annullato.")
+
+    def run(self) -> None:
+        try:
+            results = ensure_configured_ai_models(
+                self.ai_config,
+                include_embedding=self.include_embedding,
+                include_llm=self.include_llm,
+                log=self.log_message.emit,
+                status=self.status_update.emit,
+                progress=self.progress_update.emit,
+                check_stop=self._check_stop,
+            )
+            self.install_finished.emit(results)
+        except Exception as exc:
+            if not self.isInterruptionRequested():
+                self.install_failed.emit(str(exc))
 
 
 class BenchmarkWorker(QObject):
@@ -108,6 +154,8 @@ class AnalyzerWindow(QMainWindow):
         self._export_worker: ReportExportWorker | None = None
         self._bench_thread: QThread | None = None
         self._bench_worker: BenchmarkWorker | None = None
+        self._model_worker: ModelInstallWorker | None = None
+        self._model_silent: bool = True
         self._last_dir: str = ""
         self.canvas: FigureCanvasQTAgg | None = None
         self.ai_config = load_ai_config()
@@ -341,6 +389,10 @@ class AnalyzerWindow(QMainWindow):
         self.lbl_ai_status = QLabel("")
         self.lbl_ai_status.setWordWrap(True)
         ai_layout.addWidget(self.lbl_ai_status)
+
+        self.btn_download_ai = QPushButton("Scarica / Verifica modelli AI")
+        self.btn_download_ai.clicked.connect(lambda: self.ensure_models_background(silent=False))
+        ai_layout.addWidget(self.btn_download_ai)
 
         self.btn_benchmark_ai = QPushButton("Benchmark AI (CPU / GPU / NPU)")
         self.btn_benchmark_ai.clicked.connect(self.run_ai_benchmark)
@@ -686,22 +738,121 @@ class AnalyzerWindow(QMainWindow):
         self.combo_llm_model.setEnabled(llm_on)
         try:
             emb_spec = self.ai_config.get_embedding_spec(emb_id)
-            emb_dir = self.ai_config.resolve_embedding_dir(emb_id, self.txt_model.text().strip())
-            if emb_spec.backend == "onnx":
-                emb_ok = (emb_dir / MODEL_FILE).is_file() and (emb_dir / "tokenizer.json").is_file()
-            else:
-                emb_ok = (emb_dir / "openvino_model.xml").is_file() and (emb_dir / "openvino_model.bin").is_file()
+            custom_emb = self.txt_model.text().strip() if emb_spec.backend == "onnx" else ""
+            emb_dir = self.ai_config.resolve_embedding_dir(emb_id, custom_emb)
+            emb_ok = self.ai_config.is_embedding_dir_ready(emb_id, emb_dir)
             emb_txt = f"Emb OK ({emb_spec.calibrated_threshold}%)" if emb_ok else f"Emb assente ({emb_dir.name})"
 
             if not llm_on:
                 llm_txt = "LLM disattivato"
             else:
                 llm_dir = self.ai_config.resolve_llm_dir(llm_id)
-                llm_ok = (llm_dir / "openvino_model.xml").is_file() and (llm_dir / "openvino_model.bin").is_file()
+                llm_ok = self.ai_config.is_llm_dir_ready(llm_id, llm_dir)
                 llm_txt = "LLM pronto" if llm_ok else f"LLM non scaricato ({llm_dir.name})"
             self.lbl_ai_status.setText(f"{emb_txt} | {llm_txt}")
         except Exception as exc:
             self.lbl_ai_status.setText(f"Stato AI: {exc}")
+
+    def ensure_models_background(self, *, silent: bool = True) -> None:
+        """Controlla se LLM/embedding configurati sono assenti e li scarica/installa in background."""
+        cfg = self._current_ai_config()
+        if silent and not cfg.auto_download_models:
+            return
+        if self._model_worker is not None and self._model_worker.isRunning():
+            if not silent:
+                QMessageBox.information(self, "Download in corso", "Il download dei modelli AI è già in corso.")
+            return
+
+        include_llm = cfg.llm_enabled
+        include_embedding = (not silent) or cfg.embedding_model != "minilm_onnx" or not cfg.is_embedding_dir_ready("minilm_onnx")
+        missing = missing_ai_models(
+            cfg,
+            include_embedding=include_embedding,
+            include_llm=include_llm,
+        )
+        if not missing:
+            self._refresh_ai_status()
+            if not silent:
+                QMessageBox.information(
+                    self,
+                    "Modelli AI pronti",
+                    "Tutti i modelli AI configurati risultano già installati e pronti.",
+                )
+            return
+
+        self._model_silent = silent
+        self.btn_download_ai.setEnabled(False)
+        missing_names = ", ".join(mid for _k, mid, _d in missing)
+        self.lbl_ai_status.setText(f"Download automatico modelli AI ({missing_names})...")
+        if self.worker is None or not self.worker.isRunning():
+            self.lbl_status.setText(f"Download modelli AI ({missing_names})...")
+            self.pbar.setValue(0)
+        if not silent:
+            self._append_log(f"Avvio download e installazione modelli AI mancanti: {missing_names}\n")
+
+        worker = ModelInstallWorker(
+            cfg,
+            include_embedding=include_embedding,
+            include_llm=include_llm,
+            silent=silent,
+        )
+        worker.status_update.connect(self._on_model_install_status)
+        worker.progress_update.connect(self._on_model_install_progress)
+        worker.log_message.connect(self._on_model_install_log)
+        worker.install_finished.connect(self._on_model_install_finished)
+        worker.install_failed.connect(self._on_model_install_failed)
+        worker.finished.connect(self._on_model_install_thread_finished)
+        self._model_worker = worker
+        worker.start()
+
+    def _on_model_install_status(self, message: str) -> None:
+        self.lbl_ai_status.setText(message)
+        if self.worker is None or not self.worker.isRunning():
+            self.lbl_status.setText(message)
+
+    def _on_model_install_progress(self, value: int) -> None:
+        if self.worker is None or not self.worker.isRunning():
+            self.pbar.setValue(value)
+
+    def _on_model_install_log(self, message: str) -> None:
+        if not self._model_silent:
+            self._append_log(message)
+
+    def _on_model_install_finished(self, results: object) -> None:
+        self._refresh_ai_status()
+        self._refresh_model()
+        if self.worker is None or not self.worker.isRunning():
+            self.lbl_status.setText("Modelli AI pronti.")
+            self.pbar.setValue(100)
+        if not self._model_silent and isinstance(results, list):
+            details = "\n".join(
+                f"- {r.display_name}: {r.target_dir}"
+                for r in results
+            )
+            QMessageBox.information(
+                self,
+                "Modelli AI installati",
+                f"Download e installazione completati:\n{details}",
+            )
+
+    def _on_model_install_failed(self, message: str) -> None:
+        self._refresh_ai_status()
+        if self.worker is None or not self.worker.isRunning():
+            self.lbl_status.setText("Download modelli AI non riuscito.")
+        if not self._model_silent:
+            QMessageBox.warning(
+                self,
+                "Download modelli AI",
+                f"Impossibile completare il download dei modelli AI.\n\nDettaglio: {message}",
+            )
+
+    def _on_model_install_thread_finished(self) -> None:
+        self.btn_download_ai.setEnabled(True)
+        worker = self._model_worker
+        self._model_worker = None
+        if worker is not None:
+            worker.wait(2000)
+            worker.deleteLater()
 
     def _update_telemetry(self) -> None:
         try:
@@ -1386,6 +1537,9 @@ class AnalyzerWindow(QMainWindow):
         if self._bench_thread is not None and not self._bench_thread.isFinished():
             self._bench_thread.quit()
             self._bench_thread.wait(timeout_ms)
+        if self._model_worker is not None and self._model_worker.isRunning():
+            self._model_worker.requestInterruption()
+            self._model_worker.wait(timeout_ms)
 
     def closeEvent(self, event) -> None:
         self._save_settings()

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -11,6 +13,27 @@ from typing import Any
 from ..memory import data_dir
 
 SEED_AI_CONFIG = Path(__file__).resolve().parents[2] / "assets" / "ai_config.json"
+
+
+def _is_dir_writable(path: Path) -> bool:
+    """Verifica senza effetti collaterali se una directory (o il suo antenato esistente) è scrivibile."""
+    target = Path(path)
+    if target.exists():
+        if not target.is_dir():
+            return False
+        try:
+            fd, probe = tempfile.mkstemp(prefix=".write_probe_", dir=str(target))
+            os.close(fd)
+            Path(probe).unlink(missing_ok=True)
+            return True
+        except OSError:
+            return False
+    probe_parent = target.parent
+    while not probe_parent.exists() and probe_parent != probe_parent.parent:
+        probe_parent = probe_parent.parent
+    if not probe_parent.exists() or not probe_parent.is_dir():
+        return False
+    return _is_dir_writable(probe_parent)
 
 
 class AIMode(StrEnum):
@@ -70,6 +93,7 @@ class AIConfig:
     embedding_model: str = "qwen3_embedding_0_6b"
     llm_model: str = "qwen3_4b_int4"
     llm_enabled: bool = True
+    auto_download_models: bool = True
     device: str = DevicePreference.AUTO.value
     similarity_threshold: int = 75
     classification_threshold: int = 70
@@ -98,44 +122,101 @@ class AIConfig:
             raise ValueError(f"Modello LLM non supportato: {key}")
         return self.llm_models[key]
 
-    def resolve_models_root(self) -> Path:
-        """Individua la directory radice dei modelli locali (sviluppo, exe PyInstaller o AppData)."""
+    def candidate_models_roots(self) -> list[Path]:
+        """Restituisce in ordine di priorità le radici possibili per i modelli locali."""
         configured = Path(self.models_dir or "models").expanduser()
         if configured.is_absolute():
-            return configured
-        candidates: list[Path] = []
+            return [configured]
         if getattr(sys, "frozen", False):
-            candidates.append(Path(sys.executable).resolve().parent / configured)
-            candidates.append(data_dir() / configured)
-        else:
-            candidates.append(Path(__file__).resolve().parents[3] / configured)
-            candidates.append(data_dir() / configured)
+            return [
+                Path(sys.executable).resolve().parent / configured,
+                data_dir() / configured,
+            ]
+        return [
+            Path(__file__).resolve().parents[3] / configured,
+            data_dir() / configured,
+        ]
+
+    def resolve_models_root(self) -> Path:
+        """Individua la directory radice dei modelli locali (sviluppo, exe PyInstaller o AppData)."""
+        candidates = self.candidate_models_roots()
         for cand in candidates:
             if cand.exists():
                 return cand
         return candidates[0]
 
+    def resolve_writable_models_root(self) -> Path:
+        """Individua la directory radice scrivibile dove scaricare/installare i modelli AI."""
+        candidates = self.candidate_models_roots()
+        for cand in candidates:
+            if _is_dir_writable(cand):
+                return cand
+        return data_dir() / Path(self.models_dir or "models")
+
+    def is_embedding_dir_ready(self, model_id: str | None = None, directory: Path | None = None) -> bool:
+        spec = self.get_embedding_spec(model_id)
+        d = directory if directory is not None else self.resolve_embedding_dir(spec.id)
+        if spec.backend == "onnx":
+            return (d / "model_quint8_avx2.onnx").is_file() and (d / "tokenizer.json").is_file()
+        xml_ok = (d / "openvino_model.xml").is_file()
+        bin_ok = (d / "openvino_model.bin").is_file()
+        tok_ok = (d / "openvino_tokenizer.xml").is_file() or (d / "tokenizer.json").is_file()
+        return xml_ok and bin_ok and tok_ok
+
+    def is_llm_dir_ready(self, model_id: str | None = None, directory: Path | None = None) -> bool:
+        spec = self.get_llm_spec(model_id)
+        d = directory if directory is not None else self.resolve_llm_dir(spec.id)
+        return (
+            (d / "openvino_model.xml").is_file()
+            and (d / "openvino_model.bin").is_file()
+            and (d / "openvino_tokenizer.xml").is_file()
+        )
+
     def resolve_embedding_dir(self, model_id: str | None = None, custom_dir: str = "") -> Path:
         if custom_dir and custom_dir.strip():
             return Path(custom_dir).expanduser()
         spec = self.get_embedding_spec(model_id)
-        root = self.resolve_models_root()
-        direct = root / spec.local_subdir
-        if direct.exists():
-            return direct
-        fallback = data_dir() / "models" / spec.local_subdir
-        return fallback if fallback.exists() else direct
+        candidates = [root / spec.local_subdir for root in self.candidate_models_roots()]
+        for cand in candidates:
+            if self.is_embedding_dir_ready(spec.id, cand):
+                return cand
+        for cand in candidates:
+            if cand.exists() and _is_dir_writable(cand):
+                return cand
+        return self.resolve_embedding_install_dir(spec.id)
 
     def resolve_llm_dir(self, model_id: str | None = None, custom_dir: str = "") -> Path:
         if custom_dir and custom_dir.strip():
             return Path(custom_dir).expanduser()
         spec = self.get_llm_spec(model_id)
-        root = self.resolve_models_root()
-        direct = root / spec.local_subdir
-        if direct.exists():
-            return direct
-        fallback = data_dir() / "models" / spec.local_subdir
-        return fallback if fallback.exists() else direct
+        candidates = [root / spec.local_subdir for root in self.candidate_models_roots()]
+        for cand in candidates:
+            if self.is_llm_dir_ready(spec.id, cand):
+                return cand
+        for cand in candidates:
+            if cand.exists() and _is_dir_writable(cand):
+                return cand
+        return self.resolve_llm_install_dir(spec.id)
+
+    def resolve_embedding_install_dir(self, model_id: str | None = None, custom_dir: str = "") -> Path:
+        if custom_dir and custom_dir.strip():
+            return Path(custom_dir).expanduser()
+        spec = self.get_embedding_spec(model_id)
+        for root in self.candidate_models_roots():
+            cand = root / spec.local_subdir
+            if self.is_embedding_dir_ready(spec.id, cand):
+                return cand
+        return self.resolve_writable_models_root() / spec.local_subdir
+
+    def resolve_llm_install_dir(self, model_id: str | None = None, custom_dir: str = "") -> Path:
+        if custom_dir and custom_dir.strip():
+            return Path(custom_dir).expanduser()
+        spec = self.get_llm_spec(model_id)
+        for root in self.candidate_models_roots():
+            cand = root / spec.local_subdir
+            if self.is_llm_dir_ready(spec.id, cand):
+                return cand
+        return self.resolve_writable_models_root() / spec.local_subdir
 
 
 def _default_catalog_data() -> dict[str, Any]:
@@ -197,6 +278,7 @@ def load_ai_config(path: str | Path | None = None) -> AIConfig:
         embedding_model=str(merged.get("embedding_model", "qwen3_embedding_0_6b")),
         llm_model=str(merged.get("llm_model", "qwen3_4b_int4")),
         llm_enabled=bool(merged.get("llm_enabled", True)),
+        auto_download_models=bool(merged.get("auto_download_models", True)),
         device=device,
         similarity_threshold=max(0, min(100, int(merged.get("similarity_threshold", 75)))),
         classification_threshold=max(0, min(100, int(merged.get("classification_threshold", 70)))),

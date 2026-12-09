@@ -20,6 +20,7 @@ from .dictionary_manager import BretonDictionaryManager
 from .embedding_engine import EmbeddingRunInfo, UnifiedEmbeddingEngine
 from .hardware_detector import HardwareDetector, HardwareSnapshot
 from .llm_engine import LocalLLMEngine
+from .model_installer import ensure_embedding_installed, ensure_llm_installed
 
 
 @dataclass(slots=True)
@@ -118,6 +119,19 @@ class HybridAIEngine:
             snapshot=snap,
             dictionary_sha256=self.dictionary.combined_sha256,
         )
+        ok_emb, _msg_emb = emb_engine.model_ready()
+        if not ok_emb and self.config.auto_download_models:
+            emb_install = ensure_embedding_installed(
+                self.config,
+                emb_engine.spec.id,
+                custom_dir=self.custom_embedding_dir,
+                log=self.log,
+                status=self.status,
+                progress=lambda p: self.progress(10 + min(15, int(p * 0.15))),
+                check_stop=self.check_stop,
+            )
+            emb_engine.model_dir = emb_install.target_dir
+
         self.status("Calcolo/recupero embedding semantici...")
         vectors, emb_info = emb_engine.encode(
             normalized_texts,
@@ -163,6 +177,7 @@ class HybridAIEngine:
         llm_engine: LocalLLMEngine | None = None
         llm_active = False
         if self.config.llm_enabled and mode in {AIMode.IBRIDA.value, AIMode.APPROFONDITA.value}:
+            self.status(f"Verifica Motore 2 LLM ({self.config.llm_model})...")
             cand_llm = LocalLLMEngine(
                 self.config,
                 custom_model_dir=self.custom_llm_dir,
@@ -172,6 +187,27 @@ class HybridAIEngine:
                 dictionary_sha256=self.dictionary.combined_sha256,
             )
             ok_llm, msg_llm = cand_llm.model_ready()
+            if not ok_llm and self.config.auto_download_models:
+                self.log(
+                    f"Motore 2 LLM ({cand_llm.spec.display_name}) assente in {cand_llm.model_dir}: "
+                    "avvio download/attesa completamento...\n"
+                )
+                try:
+                    llm_install = ensure_llm_installed(
+                        self.config,
+                        cand_llm.spec.id,
+                        custom_dir=self.custom_llm_dir,
+                        log=self.log,
+                        status=self.status,
+                        progress=lambda p: self.progress(50 + min(10, int(p * 0.10))),
+                        check_stop=self.check_stop,
+                    )
+                    cand_llm.model_dir = llm_install.target_dir
+                    ok_llm, msg_llm = cand_llm.model_ready()
+                except Exception as exc:
+                    if exc.__class__.__name__ == "AnalysisCancelled":
+                        raise
+                    msg_llm = f"{msg_llm} (download automatico fallito: {exc})"
             if ok_llm:
                 llm_engine = cand_llm
                 llm_active = True
@@ -224,11 +260,44 @@ class HybridAIEngine:
             else min(len(borderline_pairs), self.config.max_llm_pairs_hybrid)
         )
 
-        if llm_engine is not None and max_pairs > 0:
+        llm_load_attempted = {"done": False}
+
+        def _ensure_llm_loaded() -> bool:
+            nonlocal llm_active
+            if llm_engine is None:
+                return False
+            if llm_load_attempted["done"]:
+                return llm_active
+            llm_load_attempted["done"] = True
+            load_fn = getattr(llm_engine, "load", None)
+            if callable(load_fn):
+                self.status(f"Caricamento modello LLM ({llm_engine.spec.display_name})...")
+                self.log(
+                    f"Motore 2 LLM ({llm_engine.spec.display_name}): caricamento OpenVINO in corso "
+                    "(può richiedere 15-60s al primo avvio)...\n"
+                )
+                t_load = time.perf_counter()
+                try:
+                    load_fn()
+                except Exception as exc:
+                    if exc.__class__.__name__ == "AnalysisCancelled":
+                        raise
+                    warn_load = f"Caricamento LLM fallito ({exc}); proseguo con Embedding + Dizionario Breton."
+                    warnings.append(warn_load)
+                    self.log("AVVISO AI: " + warn_load + "\n")
+                    llm_active = False
+                    return False
+                self.log(
+                    f"Motore 2 LLM caricato su {llm_engine.device_used} in {time.perf_counter() - t_load:.1f}s.\n"
+                )
+            return llm_active
+
+        if llm_engine is not None and max_pairs > 0 and _ensure_llm_loaded():
             self.status(f"Validazione LLM su {max_pairs} coppie ambigue...")
             self.log(f"Motore 2 LLM ({llm_engine.spec.display_name}): valuto {max_pairs} coppie candidate/confine.\n")
             for idx_p, (i, j, sc) in enumerate(borderline_pairs[:max_pairs]):
                 self.check_stop()
+                self.status(f"Validazione LLM coppia {idx_p + 1}/{max_pairs}...")
                 ctx = self.dictionary.retrieve_relevant_context(f"{orig_u[i]} {orig_u[j]}", limit=6)
                 try:
                     verdict = llm_engine.evaluate_pair(
@@ -245,7 +314,9 @@ class HybridAIEngine:
                     if exc.__class__.__name__ == "AnalysisCancelled":
                         raise
                     warnings.append(f"Errore valutazione coppia LLM ({i},{j}): {exc}")
-                self.progress(55 + min(20, int((idx_p + 1) / max(max_pairs, 1) * 20)))
+                if (idx_p + 1) % 10 == 0 or (idx_p + 1) == max_pairs:
+                    self.log(f"  Valutate {idx_p + 1}/{max_pairs} coppie con LLM.\n")
+                self.progress(60 + min(15, int((idx_p + 1) / max(max_pairs, 1) * 15)))
 
         # Costruzione funzione score effettiva combinata (Embedding + Breton + Memoria + Verdetti LLM)
         def effective(i: int, j: int, cos_val: float) -> float:
@@ -330,16 +401,18 @@ class HybridAIEngine:
         anomaly_extractions: dict[int, dict[str, Any]] = {}
         executive_summary = ""
 
-        if llm_engine is not None and refined:
-            self.status("Validazione gruppi e sintesi tecnica LLM...")
+        if llm_engine is not None and refined and _ensure_llm_loaded():
             max_clusters = (
                 len(refined)
                 if mode == AIMode.APPROFONDITA.value
                 else min(len(refined), self.config.max_llm_clusters_hybrid)
             )
+            self.status(f"Validazione LLM di {max_clusters} gruppi e sintesi tecnica...")
+            self.log(f"Motore 2 LLM ({llm_engine.spec.display_name}): valido {max_clusters} gruppi individuati...\n")
             top_for_summary: list[dict[str, Any]] = []
             for grp_num, (rep_idx, grp_members) in enumerate(refined[:max_clusters], start=1):
                 self.check_stop()
+                self.status(f"Validazione LLM gruppo {grp_num}/{max_clusters}...")
                 member_origs = [originals[r_i] for r_i, _ in grp_members]
                 ctx = self.dictionary.retrieve_relevant_context(originals[rep_idx], limit=6)
                 try:
@@ -370,9 +443,12 @@ class HybridAIEngine:
                     if exc.__class__.__name__ == "AnalysisCancelled":
                         raise
                     warnings.append(f"Errore validazione LLM gruppo {grp_num}: {exc}")
+                if grp_num % 5 == 0 or grp_num == max_clusters:
+                    self.log(f"  Validati {grp_num}/{max_clusters} gruppi con LLM.\n")
                 self.progress(75 + min(20, int(grp_num / max(max_clusters, 1) * 20)))
 
             if top_for_summary:
+                self.status("Generazione sintesi esecutiva LLM...")
                 try:
                     executive_summary = llm_engine.summarize_report(top_for_summary, check_stop=self.check_stop)
                 except Exception as exc:

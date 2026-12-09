@@ -40,6 +40,9 @@ class SuiteGuiTests(unittest.TestCase):
         patcher = mock.patch.object(SuiteMainWindow, "_check_for_updates")
         patcher.start()
         self.addCleanup(patcher.stop)
+        model_patcher = mock.patch.object(SuiteMainWindow, "_ensure_ai_models_on_startup")
+        model_patcher.start()
+        self.addCleanup(model_patcher.stop)
         self.window = SuiteMainWindow()
         self.addCleanup(self._cleanup_window)
 
@@ -486,6 +489,54 @@ class SuiteGuiTests(unittest.TestCase):
                 self.assertEqual(len(captured), 1)
                 self.assertEqual(captured[0][0].metadata.get("export_mode"), "essential")
                 self.assertNotIn("export_mode", analyzer.analysis_report.metadata)
+
+    def test_ensure_models_background_downloads_missing_llm(self):
+        from collaudo_suite.analyzer.ai_engine.model_installer import ModelInstallResult
+
+        analyzer = self.window.analyzer
+        with tempfile.TemporaryDirectory() as tmp:
+            target_llm = Path(tmp) / "Qwen3-4B-int4-ov"
+
+            def fake_ensure(cfg, **_kw):
+                target_llm.mkdir(parents=True, exist_ok=True)
+                for fname in ("openvino_model.xml", "openvino_model.bin", "openvino_tokenizer.xml"):
+                    (target_llm / fname).write_bytes(b"ok")
+                return [
+                    ModelInstallResult(
+                        kind="llm",
+                        model_id=cfg.llm_model,
+                        display_name="Qwen3 4B INT4",
+                        target_dir=target_llm,
+                        downloaded=True,
+                        ready=True,
+                    )
+                ]
+
+            loop = QEventLoop()
+            timer = QTimer()
+            timer.setSingleShot(True)
+            timer.timeout.connect(loop.quit)
+
+            with mock.patch(
+                "collaudo_suite.analyzer.app.missing_ai_models",
+                return_value=[("llm", "qwen3_4b_int4", target_llm)],
+            ), mock.patch(
+                "collaudo_suite.analyzer.app.ensure_configured_ai_models",
+                side_effect=fake_ensure,
+            ):
+                analyzer.ensure_models_background(silent=True)
+                self.assertIsNotNone(analyzer._model_worker)
+                analyzer._model_worker.finished.connect(loop.quit)
+                timer.start(10000)
+                try:
+                    loop.exec()
+                finally:
+                    timer.stop()
+                self.app.processEvents()
+
+            self.assertIsNone(analyzer._model_worker)
+            self.assertTrue(analyzer.btn_download_ai.isEnabled())
+            self.assertEqual(analyzer.lbl_status.text(), "Modelli AI pronti.")
 
 
 if __name__ == "__main__":

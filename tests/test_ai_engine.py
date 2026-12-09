@@ -366,3 +366,272 @@ def test_benchmark_dataset_and_metrics_calculation(tmp_path, monkeypatch):
     report = run_benchmark_suite()
     assert "hardware" in report
     assert len(report["results"]) >= 4
+
+
+def test_writable_models_root_fallback_for_readonly_program_files(tmp_path, monkeypatch):
+    import sys
+
+    from collaudo_suite.analyzer.ai_engine import config as cfg_mod
+
+    cfg = load_ai_config()
+    readonly_exe = tmp_path / "ProgramFiles" / "CollaudoSuite" / "CollaudoSuite.exe"
+    readonly_exe.parent.mkdir(parents=True, exist_ok=True)
+    readonly_exe.write_bytes(b"")
+    appdata = tmp_path / "AppData"
+
+    monkeypatch.setenv("LOCALAPPDATA", str(appdata))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(readonly_exe), raising=False)
+
+    orig_writable = cfg_mod._is_dir_writable
+
+    def fake_writable(path: Path) -> bool:
+        if "ProgramFiles" in str(path):
+            return False
+        return orig_writable(path)
+
+    monkeypatch.setattr(cfg_mod, "_is_dir_writable", fake_writable)
+
+    install_dir = cfg.resolve_llm_install_dir("qwen3_4b_int4")
+    assert str(appdata) in str(install_dir)
+    assert install_dir.name == "Qwen3-4B-int4-ov"
+
+    # Quando i file sono installati in AppData, resolve_llm_dir trova la directory pronta.
+    install_dir.mkdir(parents=True, exist_ok=True)
+    for fname in ("openvino_model.xml", "openvino_model.bin", "openvino_tokenizer.xml"):
+        (install_dir / fname).write_bytes(b"ok")
+    assert cfg.resolve_llm_dir("qwen3_4b_int4") == install_dir
+    assert cfg.is_llm_dir_ready("qwen3_4b_int4", install_dir)
+
+
+def test_ensure_llm_installed_downloads_when_missing_and_skips_when_ready(tmp_path, monkeypatch):
+    import pytest
+
+    from collaudo_suite.analyzer.ai_engine import model_installer
+
+    cfg = load_ai_config()
+    cfg.models_dir = str(tmp_path / "models")
+
+    calls: list[tuple[str, str]] = []
+
+    def fake_snapshot_download(*, repo_id, local_dir, **_kw):
+        calls.append((repo_id, local_dir))
+        dest = Path(local_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "openvino_model.xml").write_text("<net/>", encoding="utf-8")
+        (dest / "openvino_model.bin").write_bytes(b"weights")
+        (dest / "openvino_tokenizer.xml").write_text("<tok/>", encoding="utf-8")
+        return local_dir
+
+    monkeypatch.setattr(model_installer, "_import_hf_hub", lambda: (fake_snapshot_download, None))
+
+    res1 = model_installer.ensure_llm_installed(cfg, "qwen3_4b_int4")
+    assert res1.downloaded is True
+    assert res1.ready is True
+    assert res1.target_dir == Path(cfg.models_dir) / "llm" / "Qwen3-4B-int4-ov"
+    assert len(calls) == 1
+
+    # Secondo giro: modello già presente, nessun download ripetuto.
+    res2 = model_installer.ensure_llm_installed(cfg, "qwen3_4b_int4")
+    assert res2.downloaded is False
+    assert res2.ready is True
+    assert len(calls) == 1
+
+    # Download incompleto -> errore esplicito.
+    (res1.target_dir / "openvino_tokenizer.xml").unlink()
+    monkeypatch.setattr(
+        model_installer,
+        "_import_hf_hub",
+        lambda: (lambda **_kw: str(res1.target_dir), None),
+    )
+    with pytest.raises(RuntimeError, match="incompleta"):
+        model_installer.ensure_llm_installed(cfg, "qwen3_4b_int4")
+
+
+def test_hybrid_engine_auto_downloads_missing_llm_and_handles_offline(tmp_path, monkeypatch):
+    from collaudo_suite.analyzer.ai_engine import embedding_engine, hybrid_engine
+    from collaudo_suite.analyzer.ai_engine.embedding_engine import EmbeddingRunInfo
+    from collaudo_suite.analyzer.ai_engine.model_installer import ModelInstallResult
+
+    class ReadyStubEmbedding:
+        def __init__(self, config, **_kw):
+            self.spec = config.get_embedding_spec()
+            self.model_dir = config.resolve_embedding_dir(self.spec.id)
+
+        def model_ready(self):
+            return True, "OK"
+
+        def encode(self, texts, **_kw):
+            return np.ones((len(texts), 3), dtype=np.float32), EmbeddingRunInfo(
+                model_id=self.spec.id,
+                display_name=self.spec.display_name,
+                backend="openvino_genai",
+                device_used="CPU",
+                dimensions=3,
+                license=self.spec.license,
+                calibrated_threshold=self.spec.calibrated_threshold,
+            )
+
+    class AutoDownloadLLMEngine:
+        def __init__(self, config, **_kw):
+            self.spec = config.get_llm_spec()
+            self.model_dir = config.resolve_llm_dir(self.spec.id)
+            self.device_used = "CPU"
+            self.warnings = []
+            self.calls_count = 0
+
+        def model_ready(self):
+            ok = (self.model_dir / "openvino_model.xml").is_file()
+            return (True, "OK") if ok else (False, "Assente")
+
+        def evaluate_pair(self, *_a, **_kw):
+            self.calls_count += 1
+            return {
+                "relazione": "equivalente",
+                "accorpare": True,
+                "confidenza": 95.0,
+                "descrizione_comune": "Test",
+                "motivazione": "OK",
+                "valid_json": True,
+            }
+
+        def validate_cluster(self, rep, *_a, **_kw):
+            self.calls_count += 1
+            return {
+                "coerente": True,
+                "descrizione_sintetica": rep,
+                "componenti_coinvolti": "",
+                "sintesi_sintomo": "",
+                "intervento_tipico": "",
+                "note_validazione": "",
+                "valid_json": True,
+            }
+
+        def summarize_report(self, *_a, **_kw):
+            self.calls_count += 1
+            return "Sintesi ok"
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(hybrid_engine, "UnifiedEmbeddingEngine", ReadyStubEmbedding)
+    monkeypatch.setattr(embedding_engine, "UnifiedEmbeddingEngine", ReadyStubEmbedding)
+    monkeypatch.setattr(hybrid_engine, "LocalLLMEngine", AutoDownloadLLMEngine)
+
+    cfg = load_ai_config()
+    cfg.models_dir = str(tmp_path / "models_auto")
+    cfg.auto_download_models = True
+    dm = BretonDictionaryManager()
+
+    def fake_install_llm(config, model_id=None, **_kw):
+        dest = config.resolve_llm_install_dir(model_id)
+        dest.mkdir(parents=True, exist_ok=True)
+        for fname in ("openvino_model.xml", "openvino_model.bin", "openvino_tokenizer.xml"):
+            (dest / fname).write_bytes(b"ok")
+        return ModelInstallResult(
+            kind="llm",
+            model_id=model_id or config.llm_model,
+            display_name="Stub LLM",
+            target_dir=dest,
+            downloaded=True,
+            ready=True,
+        )
+
+    monkeypatch.setattr(hybrid_engine, "ensure_llm_installed", fake_install_llm)
+
+    engine = hybrid_engine.HybridAIEngine(cfg, dm, cache=AICacheManager(tmp_path / "cache.sqlite3", enabled=True))
+    res = engine.run_hybrid_clustering(["Perdita olio mandrino", "Perdita olio mandrino"], threshold=72, min_occurrences=2)
+    assert res.llm_active is True
+    assert res.llm_calls >= 1
+
+    # Se il PC è offline e il download fallisce, degrada senza crashare.
+    cfg_offline = load_ai_config()
+    cfg_offline.models_dir = str(tmp_path / "models_offline")
+    cfg_offline.auto_download_models = True
+
+    def fail_install(*_a, **_kw):
+        raise OSError("Nessuna connessione")
+
+    monkeypatch.setattr(hybrid_engine, "ensure_llm_installed", fail_install)
+    engine_off = hybrid_engine.HybridAIEngine(
+        cfg_offline,
+        dm,
+        cache=AICacheManager(tmp_path / "cache2.sqlite3", enabled=True),
+    )
+    res_off = engine_off.run_hybrid_clustering(["Perdita olio mandrino", "Perdita olio mandrino"], threshold=72, min_occurrences=2)
+    assert res_off.llm_active is False
+    assert any("download automatico fallito" in w for w in res_off.warnings)
+
+
+def test_model_installer_tqdm_handles_disabled_progress_and_cancellation():
+    import pytest
+
+    from collaudo_suite.analyzer.ai_engine import model_installer
+
+    progress_vals: list[int] = []
+    status_vals: list[str] = []
+    tqdm_cls = model_installer._make_tqdm_class(
+        label="TestModel",
+        check_stop=lambda: None,
+        progress=progress_vals.append,
+        status=status_vals.append,
+    )
+    bar = tqdm_cls(total=100, disable=True)
+    bar.update(50)
+    bar.close()
+
+    stopped = {"flag": True}
+
+    def raise_stop():
+        if stopped["flag"]:
+            raise InterruptedError("stop")
+
+    tqdm_stop = model_installer._make_tqdm_class(
+        label="StopModel",
+        check_stop=raise_stop,
+        progress=lambda _p: None,
+        status=lambda _s: None,
+    )
+    bar_stop = tqdm_stop(total=100)
+    with pytest.raises(InterruptedError):
+        bar_stop.update(10)
+    bar_stop.close()
+
+
+def test_model_installer_lock_wait_is_cancellable_and_reports_status(tmp_path):
+    import threading
+
+    import pytest
+
+    from collaudo_suite.analyzer.ai_engine import model_installer
+
+    lock = threading.Lock()
+    lock.acquire()
+    logs: list[str] = []
+    statuses: list[str] = []
+    checks = {"n": 0}
+
+    def stop_after_two_polls():
+        checks["n"] += 1
+        if checks["n"] >= 3:
+            raise InterruptedError("cancelled")
+
+    try:
+        with (
+            pytest.raises(InterruptedError),
+            model_installer._acquire_lock_cancellable(
+                lock,
+                label="Qwen3 Test",
+                target=tmp_path,
+                check_stop=stop_after_two_polls,
+                log=logs.append,
+                status=statuses.append,
+            ),
+        ):
+            pass
+    finally:
+        lock.release()
+
+    assert any("già avviato in background" in s for s in statuses)
+    assert any("già in corso in background" in m for m in logs)
+

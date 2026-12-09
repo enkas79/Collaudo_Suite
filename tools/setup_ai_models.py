@@ -1,4 +1,4 @@
-"""Script CLI per preparazione, download iniziale e verifica offline dei modelli AI locali."""
+"""Script CLI per preparazione, download automatico e verifica offline dei modelli AI locali."""
 from __future__ import annotations
 
 import argparse
@@ -41,12 +41,9 @@ def _verify_all() -> int:
 
     missing_count = 0
     print("\nStato modelli locali:")
-    for k, s in cfg.embedding_models.items():
+    for k in cfg.embedding_models:
         d = cfg.resolve_embedding_dir(k)
-        if s.backend == "onnx":
-            ok = (d / "model_quint8_avx2.onnx").is_file() and (d / "tokenizer.json").is_file()
-        else:
-            ok = (d / "openvino_model.xml").is_file() and (d / "openvino_model.bin").is_file()
+        ok = cfg.is_embedding_dir_ready(k, d)
         status = "PRONTO" if ok else "ASSENTE"
         if not ok:
             missing_count += 1
@@ -54,11 +51,7 @@ def _verify_all() -> int:
 
     for k in cfg.llm_models:
         d = cfg.resolve_llm_dir(k)
-        ok = (
-            (d / "openvino_model.xml").is_file()
-            and (d / "openvino_model.bin").is_file()
-            and (d / "openvino_tokenizer.xml").is_file()
-        )
+        ok = cfg.is_llm_dir_ready(k, d)
         status = "PRONTO" if ok else "ASSENTE"
         if not ok:
             missing_count += 1
@@ -69,64 +62,62 @@ def _verify_all() -> int:
 def _download_model(model_id: str) -> None:
     _ensure_root_in_path()
     from collaudo_suite.analyzer.ai_engine.config import load_ai_config
+    from collaudo_suite.analyzer.ai_engine.model_installer import (
+        ensure_embedding_installed,
+        ensure_llm_installed,
+    )
 
     cfg = load_ai_config()
-    try:
-        from huggingface_hub import snapshot_download
-    except ImportError as exc:
-        raise RuntimeError(
-            "Per scaricare i modelli installare temporaneamente 'huggingface-hub' (es. pip install huggingface-hub)."
-        ) from exc
-
-    if model_id == "minilm_onnx":
-        from huggingface_hub import hf_hub_download
-
-        target = cfg.resolve_embedding_dir("minilm_onnx")
-        target.mkdir(parents=True, exist_ok=True)
-        print(f"Download MiniLM ONNX in {target} (Licenza: Apache-2.0)...")
-        onnx_path = hf_hub_download(
-            repo_id="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-            filename="onnx/model_quint8_avx2.onnx",
-            local_dir=str(target),
-        )
-        downloaded = Path(onnx_path)
-        dest = target / "model_quint8_avx2.onnx"
-        if downloaded.resolve() != dest.resolve():
-            dest.write_bytes(downloaded.read_bytes())
-        if not (target / "tokenizer.json").is_file():
-            hf_hub_download(
-                repo_id="sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
-                filename="tokenizer.json",
-                local_dir=str(target),
-            )
-        print("MiniLM ONNX completato.")
-        return
-
     if model_id in cfg.embedding_models:
-        spec = cfg.get_embedding_spec(model_id)
-        target = cfg.resolve_embedding_dir(model_id)
-        target.mkdir(parents=True, exist_ok=True)
-        print(f"Download Embedding '{spec.display_name}' ({spec.hf_repo}, Licenza: {spec.license}) -> {target}")
-        snapshot_download(repo_id=spec.hf_repo, local_dir=str(target))
-        print("Completato.")
+        res = ensure_embedding_installed(
+            cfg,
+            model_id,
+            log=lambda m: print(m, end=""),
+            status=lambda s: print(s),
+        )
+        print(f"Embedding pronto in: {res.target_dir}")
         return
 
     if model_id in cfg.llm_models:
-        spec = cfg.get_llm_spec(model_id)
-        target = cfg.resolve_llm_dir(model_id)
-        target.mkdir(parents=True, exist_ok=True)
-        print(f"Download LLM '{spec.display_name}' ({spec.hf_repo}, Licenza: {spec.license}) -> {target}")
-        snapshot_download(repo_id=spec.hf_repo, local_dir=str(target))
-        print("Completato.")
+        res = ensure_llm_installed(
+            cfg,
+            model_id,
+            log=lambda m: print(m, end=""),
+            status=lambda s: print(s),
+        )
+        print(f"LLM pronto in: {res.target_dir}")
         return
 
     raise ValueError(f"Modello sconosciuto: {model_id}. Usare --list per vedere i codici disponibili.")
+
+
+def _ensure_configured() -> None:
+    _ensure_root_in_path()
+    from collaudo_suite.analyzer.ai_engine.config import load_ai_config
+    from collaudo_suite.analyzer.ai_engine.model_installer import ensure_configured_ai_models
+
+    cfg = load_ai_config()
+    results = ensure_configured_ai_models(
+        cfg,
+        include_embedding=True,
+        include_llm=cfg.llm_enabled,
+        log=lambda m: print(m, end=""),
+        status=lambda s: print(s),
+    )
+    for res in results:
+        tag = "SCARICATO" if res.downloaded else "GIA_PRONTO"
+        print(f"[{tag}] {res.kind.upper()} {res.model_id} -> {res.target_dir}")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Setup modelli AI offline Collaudo Suite")
     parser.add_argument("--list", action="store_true", help="Elenca i modelli supportati e le rispettive licenze")
     parser.add_argument("--verify", action="store_true", help="Verifica dispositivi OpenVINO e modelli presenti offline")
+    parser.add_argument(
+        "--ensure",
+        action="store_true",
+        help="Verifica i modelli configurati (embedding + LLM) e scarica/installa automaticamente i mancanti",
+    )
     parser.add_argument("--download", action="append", default=[], help="Scarica il modello indicato (ripetibile)")
     parser.add_argument(
         "--download-recommended",
@@ -137,12 +128,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.list:
         _list_catalog()
+    if args.ensure:
+        _ensure_configured()
     for mid in args.download:
         _download_model(mid)
     if args.download_recommended:
         for mid in ("minilm_onnx", "qwen3_embedding_0_6b", "qwen3_4b_int4"):
             _download_model(mid)
-    if args.verify or (not args.list and not args.download and not args.download_recommended):
+    if args.verify or (not args.list and not args.ensure and not args.download and not args.download_recommended):
         return _verify_all()
     return 0
 

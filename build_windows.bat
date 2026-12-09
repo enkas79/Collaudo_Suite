@@ -13,6 +13,9 @@ python -m PyInstaller --noconfirm --clean --windowed ^
   --collect-all openvino ^
   --collect-all openvino_genai ^
   --collect-all openvino_tokenizers ^
+  --collect-all huggingface_hub ^
+  --collect-all hf_xet ^
+  --hidden-import truststore ^
   --add-data "collaudo_suite\assets\Dizionario_tecnico.csv;collaudo_suite\assets" ^
   --add-data "collaudo_suite\assets\Dizionario_sinonimi_Breton.json;collaudo_suite\assets" ^
   --add-data "collaudo_suite\assets\ai_config.json;collaudo_suite\assets" ^

@@ -47,6 +47,7 @@ APP_VERSION = get_app_version()
 # Attesa prima del controllo automatico all'avvio, per non competere con il
 # caricamento iniziale della GUI e dei file interni.
 STARTUP_UPDATE_CHECK_DELAY_MS = 2500
+STARTUP_MODEL_CHECK_DELAY_MS = 1200
 
 
 class HomePage(QWidget):
@@ -145,6 +146,11 @@ class SuiteMainWindow(QMainWindow):
         self._startup_update_timer.setSingleShot(True)
         self._startup_update_timer.timeout.connect(lambda: self._check_for_updates(silent=True))
         self._startup_update_timer.start(STARTUP_UPDATE_CHECK_DELAY_MS)
+
+        self._startup_model_timer = QTimer(self)
+        self._startup_model_timer.setSingleShot(True)
+        self._startup_model_timer.timeout.connect(self._ensure_ai_models_on_startup)
+        self._startup_model_timer.start(STARTUP_MODEL_CHECK_DELAY_MS)
 
     def _toolbar_icon(self, theme_name: str, fallback: QStyle.StandardPixmap) -> QIcon:
         icon = QIcon.fromTheme(theme_name)
@@ -279,6 +285,9 @@ class SuiteMainWindow(QMainWindow):
             "e checklist di collaudo.</p>"
             f'<p><a href="{RELEASES_PAGE_URL}">Pagina delle release</a></p>',
         )
+
+    def _ensure_ai_models_on_startup(self) -> None:
+        self.analyzer.ensure_models_background(silent=True)
 
     def _check_for_updates(self, *, silent: bool) -> None:
         if self._update_check_running:
@@ -468,6 +477,7 @@ class SuiteMainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._startup_update_timer.stop()
+        self._startup_model_timer.stop()
         # ChecklistWindow is embedded as a tab, so its own closeEvent is not
         # guaranteed to run when the suite closes. Trigger autosave explicitly.
         self.checklist.autosave_on_exit()

@@ -13,6 +13,13 @@ from .config import (
 )
 from .dictionary_manager import BretonDictionaryManager
 from .hardware_detector import DeviceInfo, HardwareDetector
+from .model_installer import (
+    ModelInstallResult,
+    ensure_configured_ai_models,
+    ensure_embedding_installed,
+    ensure_llm_installed,
+    missing_ai_models,
+)
 
 __all__ = [
     "AICacheManager",
@@ -24,6 +31,11 @@ __all__ = [
     "EmbeddingModelSpec",
     "HardwareDetector",
     "LLMModelSpec",
+    "ModelInstallResult",
+    "ensure_configured_ai_models",
+    "ensure_embedding_installed",
+    "ensure_llm_installed",
     "load_ai_config",
+    "missing_ai_models",
     "save_ai_config",
 ]

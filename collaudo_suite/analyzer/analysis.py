@@ -261,6 +261,19 @@ class ExcelAnalyzer:
                     cache=cache,
                     dictionary_sha256=breton_dict.combined_sha256,
                 )
+                if not emb_engine.model_ready()[0] and ai_cfg.auto_download_models:
+                    from .ai_engine.model_installer import ensure_embedding_installed
+
+                    emb_install = ensure_embedding_installed(
+                        ai_cfg,
+                        ai_cfg.embedding_model,
+                        custom_dir=params.model_dir,
+                        log=self.log,
+                        status=self.status,
+                        progress=lambda p: self.progress(20 + min(10, int(p * 0.1))),
+                        check_stop=self._check_stop,
+                    )
+                    emb_engine.model_dir = emb_install.target_dir
                 self._semantic_texts = [breton_dict.normalize_text(r.original_text) for r in records]
                 self._semantic_keyword = breton_dict.normalize_text(params.keyword)
                 doc_vecs, emb_info = emb_engine.encode(

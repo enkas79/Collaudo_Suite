@@ -4,6 +4,7 @@
   "embedding_model": "qwen3_embedding_0_6b",
   "llm_model": "qwen3_4b_int4",
   "llm_enabled": true,
+  "auto_download_models": true,
   "device": "AUTO",
   "similarity_threshold": 75,
   "classification_threshold": 70,
