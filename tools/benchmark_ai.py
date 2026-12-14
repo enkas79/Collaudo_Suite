@@ -17,12 +17,18 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Benchmark reale AI ibrida Collaudo Suite")
     parser.add_argument("--device", default="AUTO", choices=["AUTO", "CPU", "GPU", "NPU"], help="Dispositivo OpenVINO")
+    parser.add_argument(
+        "--dataset",
+        default="independent",
+        choices=["independent", "breton", "both"],
+        help="Dataset validazione: independent (>=520 coppie sintetiche), breton, both",
+    )
     parser.add_argument("--output", default="", help="Percorso file JSON output benchmark")
     args = parser.parse_args(argv)
 
     cfg = load_ai_config()
     cfg.device = args.device
-    report = run_benchmark_suite(cfg, use_cache=False)
+    report = run_benchmark_suite(cfg, use_cache=False, dataset=args.dataset)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if args.output:
         saved = export_benchmark_json(report, args.output)

@@ -57,6 +57,11 @@ class RowRecord:
     owner: str = ""
     raw_date: str = ""
     date_status: str = "VERIFICATA"
+    order_id: str = ""
+    order_identified: bool = False
+    machine_config: str = ""
+    file_sha256: str = ""
+    file_revision: str = ""
 
 
 @dataclass(slots=True)
@@ -78,6 +83,8 @@ class AnalysisReport:
     unverified_date_records: list[dict[str, Any]] = field(default_factory=list)
     excluded_records: list[dict[str, Any]] = field(default_factory=list)
     memory_conflicts: list[dict[str, Any]] = field(default_factory=list)
+    file_audit: list[dict[str, Any]] = field(default_factory=list)
+    order_summary: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def has_results(self) -> bool:

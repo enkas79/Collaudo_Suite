@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -9,8 +10,9 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import psutil
 
-from .cache_manager import AICacheManager
+from .cache_manager import NORMALIZATION_RULES_VERSION, AICacheManager, compute_model_fingerprint
 from .config import AIConfig, EmbeddingModelSpec
 from .hardware_detector import HardwareDetector, HardwareSnapshot
 
@@ -29,6 +31,7 @@ class EmbeddingRunInfo:
     cache_hits: int = 0
     cache_misses: int = 0
     elapsed_sec: float = 0.0
+    effective_batch_size: int = 16
     warnings: list[str] | None = None
 
 
@@ -60,6 +63,46 @@ class UnifiedEmbeddingEngine:
         self._ov_compiled: Any = None
         self._ov_input_names: set[str] = set()
         self._hf_tokenizer: Any = None
+
+    def model_fingerprint(self) -> str:
+        return compute_model_fingerprint(self.model_dir, self.spec.backend)
+
+    def _inference_cache_params(self) -> dict[str, Any]:
+        return {
+            "backend": self.spec.backend,
+            "max_length": self.spec.max_length,
+            "pooling": self.spec.pooling,
+            "padding_side": self.spec.padding_side,
+            "query_prefix": self.spec.query_prefix,
+            "document_prefix": self.spec.document_prefix,
+            "dimensions": self.spec.dimensions,
+        }
+
+    def effective_batch_size(self) -> int:
+        configured = max(1, int(self.config.batch_size))
+        try:
+            avail_mb = psutil.virtual_memory().available / (1024 * 1024)
+            rss_mb = psutil.Process(os.getpid()).memory_info().rss / (1024 * 1024)
+        except Exception:
+            return configured
+        budget_mb = max(2.0, float(self.config.max_ram_gb)) * 1024.0
+        remaining_budget_mb = budget_mb - rss_mb
+        if avail_mb < 512.0 or remaining_budget_mb < 256.0:
+            reduced = min(configured, 2)
+        elif avail_mb < 1200.0 or remaining_budget_mb < 768.0:
+            reduced = min(configured, 4)
+        elif avail_mb < 2048.0 or remaining_budget_mb < 1536.0:
+            reduced = min(configured, 8)
+        else:
+            reduced = configured
+        if reduced < configured:
+            msg = (
+                f"Batch embedding ridotto dinamicamente da {configured} a {reduced} "
+                f"per vincolo RAM (libera: {avail_mb:.0f} MB, budget residuo: {max(0.0, remaining_budget_mb):.0f} MB)."
+            )
+            if msg not in self.warnings:
+                self.warnings.append(msg)
+        return reduced
 
     def model_ready(self) -> tuple[bool, str]:
         """Verifica presenza offline dei pesi necessari senza avviare inferenza."""
@@ -195,6 +238,7 @@ class UnifiedEmbeddingEngine:
         update_progress: Callable[[int], None] = lambda _n: None,
     ) -> tuple[np.ndarray, EmbeddingRunInfo]:
         t0 = time.perf_counter()
+        eff_batch = self.effective_batch_size()
         if not texts:
             return np.empty((0, self.spec.dimensions), dtype=np.float32), EmbeddingRunInfo(
                 model_id=self.spec.id,
@@ -204,6 +248,7 @@ class UnifiedEmbeddingEngine:
                 dimensions=self.spec.dimensions,
                 license=self.spec.license,
                 calibrated_threshold=self.spec.calibrated_threshold,
+                effective_batch_size=eff_batch,
                 warnings=self.warnings.copy(),
             )
 
@@ -211,6 +256,8 @@ class UnifiedEmbeddingEngine:
         keys_by_text: dict[str, str] = {}
         cached_vecs: dict[str, np.ndarray] = {}
         missing_texts: list[str] = unique_texts
+        fp = self.model_fingerprint()
+        inf_params = self._inference_cache_params()
 
         if self.cache is not None and self.cache.enabled:
             keys_by_text = {
@@ -219,6 +266,9 @@ class UnifiedEmbeddingEngine:
                     model_id=self.spec.id,
                     dictionary_sha256=self.dictionary_sha256,
                     is_query=is_query,
+                    model_fingerprint=fp,
+                    inference_params=inf_params,
+                    normalization_version=NORMALIZATION_RULES_VERSION,
                 )
                 for t in unique_texts
             }
@@ -235,6 +285,7 @@ class UnifiedEmbeddingEngine:
             arr = self._encode_uncached(
                 missing_texts,
                 is_query=is_query,
+                batch_sz=eff_batch,
                 check_stop=check_stop,
                 update_progress=update_progress,
             )
@@ -264,6 +315,7 @@ class UnifiedEmbeddingEngine:
             cache_hits=hits,
             cache_misses=misses,
             elapsed_sec=elapsed,
+            effective_batch_size=eff_batch,
             warnings=self.warnings.copy(),
         )
 
@@ -272,13 +324,14 @@ class UnifiedEmbeddingEngine:
         texts: list[str],
         *,
         is_query: bool,
+        batch_sz: int | None = None,
         check_stop: Callable[[], None],
         update_progress: Callable[[int], None],
     ) -> np.ndarray:
         if self._onnx_encoder is not None:
             return self._onnx_encoder.encode(texts, check_stop, update_progress)
 
-        batch_sz = max(1, int(self.config.batch_size))
+        batch_sz = max(1, int(batch_sz if batch_sz is not None else self.effective_batch_size()))
         blocks: list[np.ndarray] = []
 
         if self._ov_genai_pipe is not None:

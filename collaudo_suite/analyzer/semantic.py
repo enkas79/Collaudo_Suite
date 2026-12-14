@@ -185,10 +185,92 @@ class LocalEncoder:
 
 
 _NEG_RE = re.compile(r'\b(?:non|not)\s+')
+_NEG_CUE_RE = re.compile(r'\b(?:non|not|senza|assenza|mancanza|mancato|mancata|impossibile|nessun[oa]?|mai)\b')
 _OVERRIDE = re.compile(r'\boverride\s*([><=]+)\s*(\d+(?:[.,]\d+)?)')
 _DOC = re.compile(r'\b(?:scheda|documentazione|collaudo|strumenti)\b')
 _MECH_RE = re.compile(r'\bmeccanic[oaie]\b')
 _ELEC_RE = re.compile(r'\belettric[oahei]+\b')
+_EXPLICIT_AXIS_LIST_RE = re.compile(r'\bass[ei]\s+([xyzabc](?:\s*(?:,|/|e)\s*[xyzabc])*)\b')
+_EXPLICIT_AXIS_SUFFIX_RE = re.compile(r'\b([xyzabc])[-\s]?axis\b')
+
+_FLUID_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ('acqua', re.compile(r'\bacqua\b|\bidric[oaie]\b')),
+    ('olio', re.compile(r'\bolio\b|\boleodinamic[oaie]\b')),
+    ('aria', re.compile(r'\baria\b|\bpneumatic[oaie]\b')),
+    ('grasso', re.compile(r'\bgrasso\b')),
+    ('emulsione', re.compile(r'\bemulsion[ei]\b')),
+)
+
+_OPPOSITE_POLE_PAIRS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
+    (
+        re.compile(r'\b(?:alt[oaie]|superiore|superiori|sopra)\b'),
+        re.compile(r'\b(?:bass[oaie]|inferiore|inferiori|sotto)\b'),
+    ),
+    (
+        re.compile(r'\b(?:anteriore|anteriori|frontale|frontali|davanti)\b'),
+        re.compile(r'\b(?:posteriore|posteriori|retro)\b'),
+    ),
+    (
+        re.compile(r'\b(?:destr[oaie]|dx)\b'),
+        re.compile(r'\b(?:sinistr[oaie]|sx)\b'),
+    ),
+    (
+        re.compile(r'\b(?:intern[oaie])\b'),
+        re.compile(r'\b(?:estern[oaie])\b'),
+    ),
+    (
+        re.compile(r'\b(?:eccessiv[oaie]|tropp[oa]\s+alt[oa]|elevat[oaie]|sovrapressione|sovraccaric[oa])\b'),
+        re.compile(r'\b(?:insufficient[ei]|assenza\s+di|mancanza\s+di|nessun[oa]?\s+gioc[oa]|senza\s+gioc[oa]|sottopressione)\b'),
+    ),
+    (
+        re.compile(r'\b(?:non\s+si\s+avvia|non\s+parte|mancato\s+avvio|non\s+si\s+accende)\b'),
+        re.compile(r'\b(?:non\s+si\s+arresta|non\s+si\s+ferma|mancato\s+arresto|non\s+si\s+spegne)\b'),
+    ),
+    (
+        re.compile(r'\b(?:non\s+sale|salita|in\s+salita)\b'),
+        re.compile(r'\b(?:non\s+scende|discesa|in\s+discesa|cade)\b'),
+    ),
+    (
+        re.compile(r'\b(?:mancato\s+intervento|non\s+interviene)\b'),
+        re.compile(r'\b(?:intervento\s+intempestivo|falso\s+intervento|scatta\s+da\s+sol[oa])\b'),
+    ),
+    (
+        re.compile(r'\bapert[oaie]\b'),
+        re.compile(r'\bchius[oaie]\b'),
+    ),
+    (
+        re.compile(r'\bon\b'),
+        re.compile(r'\boff\b'),
+    ),
+    (
+        re.compile(r'\b(?:blocc[oa]|bloccaggi[oa]|bloccat[oaie])\b'),
+        re.compile(r'\b(?:sblocc[oa]|sbloccaggi[oa]|sbloccat[oaie])\b'),
+    ),
+)
+
+_TOKEN_CONTENT_RE = re.compile(r'[a-zà-öø-ÿ0-9]{3,}')
+
+
+def _extract_explicit_axes(text: str) -> set[str]:
+    axes: set[str] = set()
+    for grp in _EXPLICIT_AXIS_LIST_RE.findall(text):
+        axes.update(re.findall(r'[xyzabc]', grp))
+    for ch in _EXPLICIT_AXIS_SUFFIX_RE.findall(text):
+        axes.add(ch)
+    return axes
+
+
+def _extract_fluids(text: str) -> set[str]:
+    return {name for name, rx in _FLUID_PATTERNS if rx.search(text)}
+
+
+def _has_opposite_poles(a: str, b: str) -> bool:
+    for rx_pos, rx_neg in _OPPOSITE_POLE_PAIRS:
+        a1, a2 = bool(rx_pos.search(a)), bool(rx_neg.search(a))
+        b1, b2 = bool(rx_pos.search(b)), bool(rx_neg.search(b))
+        if (a1 and b2 and not a2 and not b1) or (a2 and b1 and not a1 and not b2):
+            return True
+    return False
 
 
 def compatible(a, b):
@@ -198,7 +280,25 @@ def compatible(a, b):
     # Conservative guard: only an explicit negation of the same expression.
     if len(_NEG_RE.findall(a)) != len(_NEG_RE.findall(b)) and _NEG_RE.sub('', a) == _NEG_RE.sub('', b):
         return False
+    neg_a = bool(_NEG_CUE_RE.search(a))
+    neg_b = bool(_NEG_CUE_RE.search(b))
+    if neg_a != neg_b:
+        toks_a = set(_TOKEN_CONTENT_RE.findall(_NEG_CUE_RE.sub(' ', a)))
+        toks_b = set(_TOKEN_CONTENT_RE.findall(_NEG_CUE_RE.sub(' ', b)))
+        union = toks_a | toks_b
+        if union and (len(toks_a & toks_b) / len(union)) >= 0.65:
+            return False
     if not numerically_compatible(a, b):
+        return False
+    axes_a = _extract_explicit_axes(a)
+    axes_b = _extract_explicit_axes(b)
+    if axes_a and axes_b and axes_a != axes_b:
+        return False
+    fluids_a = _extract_fluids(a)
+    fluids_b = _extract_fluids(b)
+    if fluids_a and fluids_b and fluids_a.isdisjoint(fluids_b):
+        return False
+    if _has_opposite_poles(a, b):
         return False
     override_a = {(op, val.replace(',', '.')) for op, val in _OVERRIDE.findall(a)}
     override_b = {(op, val.replace(',', '.')) for op, val in _OVERRIDE.findall(b)}

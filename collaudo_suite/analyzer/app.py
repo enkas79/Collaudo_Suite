@@ -47,6 +47,7 @@ from ..control_exchange import ExternalControl
 from ..pdf_viewer import show_guide_pdf
 from ..styles import ANALYZER_QSS, enable_styled_combo_popup
 from .ai_engine.benchmark import run_benchmark_suite
+from .ai_engine.cache_manager import AICacheManager
 from .ai_engine.config import load_ai_config, save_ai_config
 from .ai_engine.model_installer import ensure_configured_ai_models, missing_ai_models
 from .exporters import export_report
@@ -391,9 +392,17 @@ class AnalyzerWindow(QMainWindow):
         self.lbl_ai_status.setWordWrap(True)
         ai_layout.addWidget(self.lbl_ai_status)
 
+        self.lbl_cache_status = QLabel("")
+        self.lbl_cache_status.setWordWrap(True)
+        ai_layout.addWidget(self.lbl_cache_status)
+
         self.btn_download_ai = QPushButton("Scarica / Verifica modelli AI")
         self.btn_download_ai.clicked.connect(lambda: self.ensure_models_background(silent=False))
         ai_layout.addWidget(self.btn_download_ai)
+
+        self.btn_clear_cache = QPushButton("Svuota cache AI...")
+        self.btn_clear_cache.clicked.connect(self.clear_ai_cache_dialog)
+        ai_layout.addWidget(self.btn_clear_cache)
 
         self.btn_benchmark_ai = QPushButton("Benchmark AI (CPU / GPU / NPU)")
         self.btn_benchmark_ai.clicked.connect(self.run_ai_benchmark)
@@ -756,6 +765,72 @@ class AnalyzerWindow(QMainWindow):
             self.lbl_ai_status.setText(f"{emb_txt} | {llm_txt}")
         except Exception as exc:
             self.lbl_ai_status.setText(f"Stato AI: {exc}")
+        self._refresh_cache_status()
+
+    def _refresh_cache_status(self) -> None:
+        try:
+            cfg = self._current_ai_config()
+            cache = AICacheManager(max_mb=cfg.cache_max_mb)
+            st = cache.stats()
+            self.lbl_cache_status.setText(
+                f"Cache AI: {st['cached_embeddings']} emb | {st['cached_llm']} LLM | "
+                f"{st['db_size_mb']:.2f}/{st['max_mb']:.0f} MB"
+            )
+        except Exception as exc:
+            self.lbl_cache_status.setText(f"Cache AI: non disponibile ({exc})")
+
+    def clear_ai_cache_dialog(self) -> None:
+        """Dialogo selettivo per svuotare la cache AI senza toccare la memoria associazioni."""
+        if self.worker is not None and self.worker.isRunning():
+            QMessageBox.information(self, "Analisi in corso", "Attendere il termine dell'analisi corrente.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Gestione cache AI")
+        dialog.setMinimumWidth(420)
+        layout = QVBoxLayout(dialog)
+
+        info = QLabel(
+            "Seleziona l'ambito di pulizia della cache locale (ai_cache.sqlite3).\n"
+            "La memoria delle associazioni validate (associations.sqlite3) non viene mai modificata."
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+
+        combo_scope = QComboBox()
+        combo_scope.addItem("Tutta la cache AI (embedding + LLM)", ("all", None))
+        combo_scope.addItem("Solo cache embedding", ("embeddings", None))
+        combo_scope.addItem("Solo cache risposte LLM", ("llm", None))
+        combo_scope.addItem("Voci più vecchie di 30 giorni", ("all", 30))
+        enable_styled_combo_popup(combo_scope)
+        layout.addWidget(combo_scope)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        btn_exec = QPushButton("Svuota")
+        btn_cancel = QPushButton("Annulla")
+        btn_exec.clicked.connect(dialog.accept)
+        btn_cancel.clicked.connect(dialog.reject)
+        buttons.addWidget(btn_exec)
+        buttons.addWidget(btn_cancel)
+        layout.addLayout(buttons)
+
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            scope, older_days = combo_scope.currentData()
+        finally:
+            dialog.deleteLater()
+
+        cfg = self._current_ai_config()
+        cache = AICacheManager(max_mb=cfg.cache_max_mb)
+        deleted = cache.clear(scope=str(scope), older_than_days=older_days)
+        self._refresh_cache_status()
+        QMessageBox.information(
+            self,
+            "Cache AI aggiornata",
+            f"Voci rimosse dalla cache AI: {deleted}.\n"
+            "La memoria delle associazioni validate è rimasta intatta.",
+        )
 
     def ensure_models_background(self, *, silent: bool = True) -> None:
         """Controlla se LLM/embedding configurati sono assenti e li scarica/installa in background."""
@@ -908,17 +983,24 @@ class AnalyzerWindow(QMainWindow):
             self._append_log(
                 f"  - {dev.get('name')}: {dev.get('full_name')} | bench={dev.get('benchmark_ms')} ms | {dev.get('notes', '')}\n"
             )
+        origin = report.get("dataset_origin", "synthetic_test")
+        notes = report.get("dataset_notes", "")
         self._append_log(
-            f"\nDataset ground-truth Breton: {report.get('dataset_anomalies')} anomalie, {report.get('ground_truth_pairs')} coppie etichettate\n"
+            f"\nDataset ({report.get('dataset', 'independent')}, origine={origin}): "
+            f"{report.get('dataset_anomalies')} anomalie, {report.get('ground_truth_pairs')} coppie etichettate"
+            + (f" — {notes}" if notes else "")
+            + "\n"
         )
         for r in report.get("results", []):
             if not r.get("available"):
                 self._append_log(f"  - {r.get('engine_name')}: NON DISPONIBILE ({r.get('reason_unavailable')})\n")
             else:
                 self._append_log(
-                    f"  - {r.get('engine_name')} ({r.get('device')}): P={r.get('precision')} R={r.get('recall')} F1={r.get('f1')} "
+                    f"  - {r.get('engine_name')} ({r.get('device')}): P={r.get('precision')} R={r.get('recall')} "
+                    f"F1={r.get('f1')} ClustF1={r.get('cluster_accuracy')} "
                     f"FP={r.get('false_positives')} FN={r.get('false_negatives')} "
-                    f"T={r.get('total_time_sec')}s ({r.get('avg_ms_per_anomaly')} ms/anom) RAM={r.get('peak_ram_mb')} MB\n"
+                    f"LLM={r.get('llm_calls', 0)} T={r.get('total_time_sec')}s "
+                    f"({r.get('avg_ms_per_anomaly')} ms/anom) RAM={r.get('peak_ram_mb')} MB\n"
                 )
         self._append_log("\nDettaglio JSON benchmark:\n" + json.dumps(report, ensure_ascii=False, indent=2) + "\n")
 

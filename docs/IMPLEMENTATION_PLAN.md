@@ -77,3 +77,50 @@ Obiettivo: risoluzione completa e verificata delle criticità §4–§9 su branc
 5. `[x]` Aggiornamento `docs/AUDIT_TECNICO.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/TEST_REPORT.md`.
 6. `[x]` Commit, merge in `master` e verifica finale repository.
 
+---
+
+# Piano di Implementazione — Fase 2 (v2.4.3)
+
+Obiettivo: consolidamento statistico, semantico, cache AI, prestazioni/RAM e benchmark comparativo (`§10–§14`) su branch `feat/phase2-stats-ai-v243`.
+
+### Incremento 6 — Indicatori statistici reali e identificazione commesse (§10) — *Priorità Alta* `[COMPLETATO — v2.4.3]`
+- **Moduli**: `collaudo_suite/analyzer/models.py`, `data_loader.py`, `analysis.py`, `exporters.py`, `review_ui.py`.
+- **Modifiche**:
+  - Estrazione metadati commessa/matricola/configurazione macchina da celle di intestazione e nome file normalizzato (anche con delimitatori `_`), con rilevamento SHA-256 di duplicati esatti, copie e revisioni successive.
+  - Distinzione esplicita tra file importati, file validamente analizzati (inclusi file con 0 anomalie), file scartati, commesse univoche (identificate vs non identificabili), commesse con anomalie, totale anomalie, commesse coinvolte e recidive sulla stessa commessa.
+  - Calcolo `INCIDENZA COMMESSE (%)` con esposizione del `DENOMINATORE INCIDENZA` e valore `"N/D"` quando il denominatore non è determinabile.
+  - Sezioni dedicate `Audit file e commesse` e `Commesse` in report completo (XLSX, CSV, TXT, DOCX, PDF) e tab UI `Commesse e audit file`, preservando export essenziale e compatibilità `test_v20.py`.
+
+### Incremento 7 — Guardie semantiche Breton e distinzione sintomo/causa/intervento (§11) — *Priorità Alta* `[COMPLETATO — v2.4.3]`
+- **Moduli**: `collaudo_suite/analyzer/semantic.py`, `ai_engine/dictionary_manager.py`, `ai_engine/prompts.py`, `ai_engine/technical_classifier.py`, `analysis.py`.
+- **Modifiche**:
+  - Guardie tecniche esplicite per assi (`X/Y/Z/A/B/C` con match singolare/plurale `\bass[ei]`), posizioni (`alto/basso`, `superiore/inferiore`, `anteriore/posteriore`, `interno/esterno`, `destro/sinistro`), soglie/pressioni opposte (`alta/bassa`, `eccessivo/assenza`), stati operativi opposti (`non si avvia/non si arresta`, `non sale/non scende`, `mancato intervento/intervento intempestivo`) e media incompatibili (`acqua/olio/aria/grasso`).
+  - Estensione compatibile dello schema (`PROMPT_VERSION = "1.3.0"`) e dell'estrazione tecnica per distinguere `componente`, `sintomo`, `modalita_guasto`, `condizione_operativa`, `causa_ipotetica`, `causa_confermata`, `intervento_correttivo`.
+
+### Incremento 8 — Ottimizzazione e invalidazione affidabile della cache AI (§12) — *Priorità Alta* `[COMPLETATO — v2.4.3]`
+- **Moduli**: `collaudo_suite/analyzer/ai_engine/cache_manager.py`, `config.py`, `embedding_engine.py`, `llm_engine.py`, `app.py`.
+- **Modifiche**:
+  - Fingerprint modello + tokenizer, versione regole di normalizzazione (`2.4.3-norm-1`), parametri di inferenza e `PROMPT_VERSION` nelle chiavi cache.
+  - API dimensione cache, pulizia selettiva (`embeddings`/`llm`/`all`, filtro modello ed età), limite configurabile `cache_max_mb` con eviction LRU e `VACUUM`, recupero difensivo SQLite con chiusura deterministica degli handle su Windows, e controlli UI in `AnalyzerWindow` senza mai toccare `AssociationMemory`.
+
+### Incremento 9 — Rimozione NxN, budget RAM operativo e report prestazioni (§13) — *Priorità Alta* `[COMPLETATO — v2.4.3]`
+- **Moduli**: `collaudo_suite/analyzer/ai_engine/hybrid_engine.py`, `embedding_engine.py`, `semantic.py`, `analysis.py`, `exporters.py`.
+- **Modifiche**:
+  - Sostituzione matrice `cos_mat = vecs_u @ vecs_u.T` con ricerca a blocchi + prodotto scalare puntuale.
+  - Monitoraggio ed enforcement di `AIConfig.max_ram_gb` con batch adattivi e fallback controllato prima di OOM.
+  - Report prestazioni esplicito per fase salvato in `HybridClusteringResult.performance_report` e `AnalysisReport.metadata`.
+
+### Incremento 10 — Benchmark comparativo completo e dataset indipendente >= 500 coppie (§14) — *Priorità Media-Alta* `[COMPLETATO — v2.4.3]`
+- **Moduli**: `collaudo_suite/analyzer/ai_engine/benchmark.py`, `tools/benchmark_ai.py`, `analyzer/app.py`.
+- **Modifiche**:
+  - Confronto tra motore Classico (`combinato`), Embedding e Ibrido (+ LLM locale se disponibile) con metriche `precision`, `recall`, `f1`, `cluster_accuracy`, `false_positives`, `false_negatives`, `total_time_sec`, `peak_ram_mb`, `llm_calls`.
+  - Dataset indipendente da `540` coppie (`400` anomalie, disgiunto dalle evidenze Breton) con esplicita etichettatura `dataset_origin = "synthetic_test"` distinta da dati reali approvati (`operator_approved_real`).
+
+### Verifica finale Fase 2 (`v2.4.3`)
+1. `[x]` Aggiornamento `version.txt` a `2.4.3`.
+2. `[x]` Aggiunta suite dedicata `tests/test_phase2_stats_ai.py` (8 nuovi test completi §10–§14 + GUI).
+3. `[x]` Esecuzione finale `ruff check collaudo_suite tests tools`: **All checks passed!** (0 errori).
+4. `[x]` Esecuzione finale `pytest -v`: **115 passed in 149.18s** (0 fallimenti).
+5. `[x]` Esecuzione benchmark CLI reale `tools/benchmark_ai.py --dataset independent` (risultati registrati in `docs/TEST_REPORT.md`).
+6. `[x]` Aggiornamento `docs/AUDIT_TECNICO.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/TEST_REPORT.md`.
+

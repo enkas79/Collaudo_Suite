@@ -1,6 +1,7 @@
 """Orchestratore AI ibrido (Motore 1 Embedding + Dizionario Breton + Motore 2 LLM OpenVINO)."""
 from __future__ import annotations
 
+import gc
 import hashlib
 import os
 import time
@@ -47,9 +48,10 @@ class HybridClusteringResult:
     peak_ram_mb: float = 0.0
     elapsed_sec: float = 0.0
     warnings: list[str] = field(default_factory=list)
-    cache_stats: dict[str, int] = field(default_factory=dict)
+    cache_stats: dict[str, Any] = field(default_factory=dict)
     memory_conflicts: list[dict[str, Any]] = field(default_factory=list)
     group_diagnostics: dict[int, dict[str, Any]] = field(default_factory=dict)
+    performance_report: dict[str, Any] = field(default_factory=dict)
 
 
 class HybridAIEngine:
@@ -74,7 +76,7 @@ class HybridAIEngine:
         self.custom_embedding_dir = custom_embedding_dir
         self.custom_llm_dir = custom_llm_dir
         self.detector = detector or HardwareDetector()
-        self.cache = cache or AICacheManager(enabled=config.enable_cache)
+        self.cache = cache or AICacheManager(enabled=config.enable_cache, max_mb=config.cache_max_mb)
         self.log = log
         self.progress = progress
         self.status = status
@@ -175,8 +177,10 @@ class HybridAIEngine:
             )
 
         self.status("Normalizzazione tecnica con dizionario Breton...")
+        t_norm_start = time.perf_counter()
         norm_results = [self.dictionary.normalize(orig) for orig in originals]
         normalized_texts = [res.normalized_text for res in norm_results]
+        t_norm_sec = round(time.perf_counter() - t_norm_start, 3)
         self._sample_peak_ram()
 
         snap = snapshot or self.detector.detect(run_microbenchmark=False)
@@ -184,6 +188,7 @@ class HybridAIEngine:
 
         # Motore 1: embedding + cache persistente
         self.status(f"Caricamento embedding ({self.config.embedding_model})...")
+        t_embed_start = time.perf_counter()
         emb_engine = UnifiedEmbeddingEngine(
             self.config,
             custom_model_dir=self.custom_embedding_dir,
@@ -212,6 +217,7 @@ class HybridAIEngine:
             check_stop=self.check_stop,
             update_progress=lambda n: self.progress(25 + min(30, int(n / max(len(originals), 1) * 30))),
         )
+        t_embed_sec = round(time.perf_counter() - t_embed_start, 3)
         warnings.extend(emb_info.warnings or [])
         self._sample_peak_ram()
         self.log(
@@ -227,17 +233,34 @@ class HybridAIEngine:
         keys_list = sorted(by_key)
         rows = [by_key[k] for k in keys_list]
         if not keys_list:
+            elapsed_empty = round(time.perf_counter() - t0, 3)
             return HybridClusteringResult(
                 refined_groups=[],
                 normalized_texts=normalized_texts,
                 vectors=vectors,
                 embedding_info=emb_info,
                 peak_ram_mb=self._sample_peak_ram(),
-                elapsed_sec=round(time.perf_counter() - t0, 3),
+                elapsed_sec=elapsed_empty,
                 warnings=warnings,
                 cache_stats=self.cache.stats(),
+                performance_report={
+                    "t_norm_sec": t_norm_sec,
+                    "t_embed_sec": t_embed_sec,
+                    "t_cluster_sec": 0.0,
+                    "t_llm_sec": 0.0,
+                    "elapsed_sec": elapsed_empty,
+                    "peak_ram_mb": self._sample_peak_ram(),
+                    "ram_budget_gb": float(self.config.max_ram_gb),
+                    "effective_batch_size": getattr(emb_info, "effective_batch_size", self.config.batch_size),
+                    "nxn_matrix_avoided": True,
+                    "unique_texts_count": 0,
+                    "total_records_count": len(originals),
+                    "borderline_pairs_count": 0,
+                    "llm_calls": 0,
+                },
             )
 
+        t_cluster_start = time.perf_counter()
         n = len(keys_list)
         norm_u = [normalized_texts[r[0]] for r in rows]
         orig_u = [originals[r[0]] for r in rows]
@@ -246,10 +269,14 @@ class HybridAIEngine:
         key_index = {k: i for i, k in enumerate(keys_list)}
         cls_threshold_01 = max(0.0, min(1.0, float(self.config.classification_threshold) / 100.0))
 
+        def cos_pair(u: int, v: int) -> float:
+            return float(np.dot(vecs_u[u], vecs_u[v]))
+
         # Preparazione Motore 2 LLM (solo se modalità != VELOCE e llm_enabled)
         mode = (self.config.active_mode or AIMode.IBRIDA.value).upper()
         llm_engine: LocalLLMEngine | None = None
         llm_active = False
+        t_llm_accum = 0.0
         if self.config.llm_enabled and mode in {AIMode.IBRIDA.value, AIMode.APPROFONDITA.value}:
             self.status(f"Verifica Motore 2 LLM ({self.config.llm_model})...")
             cand_llm = LocalLLMEngine(
@@ -341,22 +368,33 @@ class HybridAIEngine:
             return score(norm_u[i], norm_u[j], cos_val)
 
         # Individua coppie NON già decise da memoria/vincoli per verifica mirata LLM (Livello 7)
+        # Scansione a blocchi di righe per evitare l'allocazione di una matrice NxN.
         self.status("Pre-selezione coppie candidate...")
-        cos_mat = vecs_u @ vecs_u.T
-        for i in range(n):
+        block_size = 256
+        for start in range(0, n, block_size):
             self.check_stop()
-            cand_js = np.flatnonzero(
-                SEMANTIC_WEIGHT * np.clip(cos_mat[i, i + 1 :], 0.0, 1.0) * 100.0 + TEXT_WEIGHT * 100.0 + 1e-5 >= low_band
-            )
-            for offset in cand_js.tolist():
-                j = i + 1 + offset
-                decided, _ = is_manually_decided(i, j)
-                sc = deterministic_pair_score(i, j, float(cos_mat[i, j]))
-                if sc < 0 or decided:
-                    # Non inviare a LLM coppie bloccate da vincoli tecnici o già validate manualmente
+            end = min(start + block_size, n)
+            if start + 1 >= n:
+                continue
+            block_cos = vecs_u[start:end] @ vecs_u[start + 1 :].T
+            for local_r, i in enumerate(range(start, end)):
+                self.check_stop()
+                col_offset = (i + 1) - (start + 1)
+                row_slice = block_cos[local_r, col_offset:]
+                if row_slice.size == 0:
                     continue
-                if low_band <= sc <= high_band or (mode == AIMode.APPROFONDITA.value and sc >= low_band):
-                    borderline_pairs.append((i, j, sc))
+                cand_js = np.flatnonzero(
+                    SEMANTIC_WEIGHT * np.clip(row_slice, 0.0, 1.0) * 100.0 + TEXT_WEIGHT * 100.0 + 1e-5 >= low_band
+                )
+                for offset in cand_js.tolist():
+                    j = i + 1 + offset
+                    decided, _ = is_manually_decided(i, j)
+                    sc = deterministic_pair_score(i, j, float(row_slice[offset]))
+                    if sc < 0 or decided:
+                        # Non inviare a LLM coppie bloccate da vincoli tecnici o già validate manualmente
+                        continue
+                    if low_band <= sc <= high_band or (mode == AIMode.APPROFONDITA.value and sc >= low_band):
+                        borderline_pairs.append((i, j, sc))
 
         borderline_pairs.sort(key=lambda item: abs(item[2] - threshold))
         max_pairs = (
@@ -368,7 +406,7 @@ class HybridAIEngine:
         llm_load_attempted = {"done": False}
 
         def _ensure_llm_loaded() -> bool:
-            nonlocal llm_active
+            nonlocal llm_active, t_llm_accum
             if llm_engine is None:
                 return False
             if llm_load_attempted["done"]:
@@ -376,6 +414,24 @@ class HybridAIEngine:
             llm_load_attempted["done"] = True
             load_fn = getattr(llm_engine, "load", None)
             if callable(load_fn):
+                # Verifica budget RAM configurato prima di caricare il modello LLM in memoria
+                budget_mb = max(2.0, float(self.config.max_ram_gb)) * 1024.0
+                rss_mb = self._current_ram_mb()
+                est_llm_mb = float(getattr(llm_engine.spec, "estimated_ram_mb", 0) or 0)
+                avail_mb = psutil.virtual_memory().available / (1024 * 1024)
+                min_sys_avail = min(900.0, max(250.0, est_llm_mb * 0.35)) if est_llm_mb > 0 else 250.0
+                if (est_llm_mb > 0 and (rss_mb + est_llm_mb) > budget_mb * 1.05) or avail_mb < min_sys_avail:
+                    gc.collect()
+                    warn_budget = (
+                        f"Budget RAM superato per caricamento LLM ({llm_engine.spec.display_name}: "
+                        f"RSS {rss_mb:.0f} MB + stima {est_llm_mb:.0f} MB vs limite {budget_mb:.0f} MB, "
+                        f"libera {avail_mb:.0f} MB); fallback controllato su Embedding + Dizionario Breton."
+                    )
+                    warnings.append(warn_budget)
+                    self.log("AVVISO AI: " + warn_budget + "\n")
+                    llm_active = False
+                    return False
+
                 self.status(f"Caricamento modello LLM ({llm_engine.spec.display_name})...")
                 self.log(
                     f"Motore 2 LLM ({llm_engine.spec.display_name}): caricamento OpenVINO in corso "
@@ -391,13 +447,17 @@ class HybridAIEngine:
                     warnings.append(warn_load)
                     self.log("AVVISO AI: " + warn_load + "\n")
                     llm_active = False
+                    t_llm_accum += time.perf_counter() - t_load
                     return False
+                dt_load = time.perf_counter() - t_load
+                t_llm_accum += dt_load
                 self.log(
-                    f"Motore 2 LLM caricato su {llm_engine.device_used} in {time.perf_counter() - t_load:.1f}s.\n"
+                    f"Motore 2 LLM caricato su {llm_engine.device_used} in {dt_load:.1f}s.\n"
                 )
             return llm_active
 
         if llm_engine is not None and max_pairs > 0 and _ensure_llm_loaded():
+            t_llm_pairs = time.perf_counter()
             self.status(f"Validazione LLM su {max_pairs} coppie ambigue...")
             self.log(f"Motore 2 LLM ({llm_engine.spec.display_name}): valuto {max_pairs} coppie candidate/confine.\n")
             for idx_p, (i, j, sc) in enumerate(borderline_pairs[:max_pairs]):
@@ -424,6 +484,7 @@ class HybridAIEngine:
                 if (idx_p + 1) % 10 == 0 or (idx_p + 1) == max_pairs:
                     self.log(f"  Valutate {idx_p + 1}/{max_pairs} coppie con LLM.\n")
                 self.progress(60 + min(15, int((idx_p + 1) / max(max_pairs, 1) * 15)))
+            t_llm_accum += time.perf_counter() - t_llm_pairs
 
         # Funzione score effettiva con precedenza ferrea: Vincoli -> Memoria/Concetti -> Embedding/Breton -> LLM
         def effective(i: int, j: int, cos_val: float) -> float:
@@ -495,7 +556,7 @@ class HybridAIEngine:
             for u in group_a:
                 self.check_stop()
                 for v in group_b:
-                    val = effective(u, v, float(cos_mat[u, v]))
+                    val = effective(u, v, cos_pair(u, v))
                     if val < threshold:
                         cross_ok = False
                         fail_pair = (u, v, val)
@@ -521,7 +582,7 @@ class HybridAIEngine:
             if i in owner:
                 continue
             if groups:
-                cosines = cos_mat[i]
+                cosines = vecs_u @ vecs_u[i]
                 cand_roots = set(
                     np.flatnonzero(
                         SEMANTIC_WEIGHT * np.clip(cosines, 0.0, 1.0) * 100.0 + TEXT_WEIGHT * 100.0 + 1e-5 >= low_band
@@ -560,12 +621,12 @@ class HybridAIEngine:
             sample = members_u[:200]
 
             def medoid_score(cand_i: int, s: list[int] = sample) -> float:
-                return sum(weights[j] * (100.0 if j == cand_i else effective(cand_i, j, float(cos_mat[cand_i, j]))) for j in s)
+                return sum(weights[j] * (100.0 if j == cand_i else effective(cand_i, j, cos_pair(cand_i, j))) for j in s)
 
             rep_u = max(sample, key=medoid_score)
             members_rows: list[tuple[int, float]] = []
             for m in members_u:
-                sc_rep = 100.0 if m == rep_u else effective(rep_u, m, float(cos_mat[rep_u, m]))
+                sc_rep = 100.0 if m == rep_u else effective(rep_u, m, cos_pair(rep_u, m))
                 for row_idx in rows[m]:
                     members_rows.append((row_idx, sc_rep))
             refined.append((rows[rep_u][0], sorted(members_rows)))
@@ -585,6 +646,7 @@ class HybridAIEngine:
         executive_summary = ""
 
         if llm_engine is not None and refined and _ensure_llm_loaded():
+            t_llm_clusters = time.perf_counter()
             max_clusters = (
                 len(refined)
                 if mode == AIMode.APPROFONDITA.value
@@ -651,6 +713,7 @@ class HybridAIEngine:
                     if exc.__class__.__name__ == "AnalysisCancelled":
                         raise
                     warnings.append(f"Sintesi esecutiva LLM non disponibile: {exc}")
+            t_llm_accum += time.perf_counter() - t_llm_clusters
 
         # Diagnostica coerenza e proposte automatiche di suddivisione per ogni gruppo (§5)
         for grp_num, ((rep_idx, grp_members), _members_u) in enumerate(zip(refined, refined_u_members, strict=True), start=1):
@@ -666,7 +729,7 @@ class HybridAIEngine:
                 for b_pos in range(a_pos + 1, len(unique_u_indices)):
                     u_a = unique_u_indices[a_pos]
                     u_b = unique_u_indices[b_pos]
-                    sc_ab = effective(u_a, u_b, float(cos_mat[u_a, u_b]))
+                    sc_ab = effective(u_a, u_b, cos_pair(u_a, u_b))
                     pair_scores[(a_pos, b_pos)] = sc_ab
                     pair_key = (u_a, u_b) if u_a < u_b else (u_b, u_a)
                     pv = pair_evaluations.get(pair_key)
@@ -744,9 +807,29 @@ class HybridAIEngine:
         if llm_engine is not None:
             warnings.extend(llm_engine.warnings)
             llm_engine.release()
+            gc.collect()
 
+        t_llm_sec = round(t_llm_accum, 3)
+        t_cluster_sec = max(0.0, round((time.perf_counter() - t_cluster_start) - t_llm_accum, 3))
         peak_ram = self._sample_peak_ram()
         elapsed = round(time.perf_counter() - t0, 3)
+        cache_stats = self.cache.stats()
+        perf_report = {
+            "t_norm_sec": t_norm_sec,
+            "t_embed_sec": t_embed_sec,
+            "t_cluster_sec": t_cluster_sec,
+            "t_llm_sec": t_llm_sec,
+            "elapsed_sec": elapsed,
+            "peak_ram_mb": peak_ram,
+            "ram_budget_gb": float(self.config.max_ram_gb),
+            "effective_batch_size": getattr(emb_info, "effective_batch_size", self.config.batch_size),
+            "nxn_matrix_avoided": True,
+            "unique_texts_count": n,
+            "total_records_count": len(originals),
+            "borderline_pairs_count": len(borderline_pairs),
+            "llm_calls": llm_calls,
+            "cache_stats": cache_stats,
+        }
 
         return HybridClusteringResult(
             refined_groups=refined,
@@ -763,9 +846,10 @@ class HybridAIEngine:
             peak_ram_mb=peak_ram,
             elapsed_sec=elapsed,
             warnings=list(dict.fromkeys(warnings)),
-            cache_stats=self.cache.stats(),
+            cache_stats=cache_stats,
             memory_conflicts=memory_conflicts,
             group_diagnostics=group_diagnostics,
+            performance_report=perf_report,
         )
 
 

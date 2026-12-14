@@ -134,7 +134,26 @@ class ExcelAnalyzer:
         self._unverified_date_records = list(getattr(loader, "unverified_date_records", []))
         self._excluded_records = list(getattr(loader, "excluded_records", []))
         self._exclusion_counts = dict(getattr(loader, "exclusion_counts", {}))
+        self._file_audit = list(getattr(loader, "file_audit", []))
+        self._file_stats = dict(getattr(loader, "file_stats", {}))
+        valid_orders_count = int(self._file_stats.get("valid_orders_count", 0) or 0)
         metadata.update(
+            files_imported_count=int(self._file_stats.get("files_imported_count", len(params.files))),
+            files_analyzed_count=int(self._file_stats.get("files_analyzed_count", 0)),
+            files_discarded_count=int(self._file_stats.get("files_discarded_count", 0)),
+            duplicate_files_discarded=int(self._file_stats.get("duplicate_files_discarded", 0)),
+            unique_orders_count=int(self._file_stats.get("unique_orders_count", 0)),
+            valid_orders_count=valid_orders_count,
+            unidentified_orders_count=int(self._file_stats.get("unidentified_orders_count", 0)),
+            orders_with_anomalies_count=int(self._file_stats.get("orders_with_anomalies_count", 0)),
+            total_anomalies_count=int(self._file_stats.get("total_anomalies_count", len(records))),
+            machine_configurations=", ".join(self._file_stats.get("machine_configurations", [])) or "N/D",
+            incidence_denominator_type=(
+                "Commesse univoche identificate"
+                if valid_orders_count > 0
+                else "N/D (nessuna commessa identificabile)"
+            ),
+            incidence_denominator_value=valid_orders_count if valid_orders_count > 0 else "N/D",
             excluded_records_count=len(self._excluded_records),
             unverified_date_count=len(self._unverified_date_records),
             excluded_missing_date_col=self._exclusion_counts.get("missing_date_col", 0),
@@ -266,7 +285,7 @@ class ExcelAnalyzer:
                     memory_rejected=sum(v == -1 for v in self._decisions.values()),
                 )
 
-            cache = AICacheManager(enabled=ai_cfg.enable_cache)
+            cache = AICacheManager(enabled=ai_cfg.enable_cache, max_mb=ai_cfg.cache_max_mb)
             if records and params.keyword.strip():
                 self.status(f"Calcolo embedding ({ai_cfg.embedding_model})...")
                 emb_engine = UnifiedEmbeddingEngine(
@@ -302,6 +321,8 @@ class ExcelAnalyzer:
                 metadata.update(
                     ai_device_used=emb_info.device_used,
                     embedding_dimensions=emb_info.dimensions,
+                    ai_ram_budget_gb=ai_cfg.max_ram_gb,
+                    ai_effective_batch_size=getattr(emb_info, "effective_batch_size", ai_cfg.batch_size),
                 )
             elif records:
                 hybrid_engine = HybridAIEngine(
@@ -326,6 +347,7 @@ class ExcelAnalyzer:
                 self._semantic_texts = hres.normalized_texts
                 self._semantic_vectors = hres.vectors
                 self.warnings.extend(hres.warnings)
+                perf = hres.performance_report or {}
                 metadata.update(
                     ai_device_used=hres.embedding_info.device_used,
                     embedding_dimensions=hres.embedding_info.dimensions,
@@ -333,9 +355,19 @@ class ExcelAnalyzer:
                     llm_device_used=hres.llm_device_used,
                     llm_calls=hres.llm_calls,
                     ai_peak_ram_mb=hres.peak_ram_mb,
+                    ai_ram_budget_gb=perf.get("ram_budget_gb", ai_cfg.max_ram_gb),
+                    ai_effective_batch_size=perf.get(
+                        "effective_batch_size",
+                        getattr(hres.embedding_info, "effective_batch_size", ai_cfg.batch_size),
+                    ),
                     ai_elapsed_sec=hres.elapsed_sec,
+                    ai_timing_norm_sec=perf.get("t_norm_sec", 0.0),
+                    ai_timing_embed_sec=perf.get("t_embed_sec", 0.0),
+                    ai_timing_cluster_sec=perf.get("t_cluster_sec", 0.0),
+                    ai_timing_llm_sec=perf.get("t_llm_sec", 0.0),
                     ai_cache_hits=hres.cache_stats.get("embedding_hits", 0) + hres.cache_stats.get("llm_hits", 0),
                     ai_cache_misses=hres.cache_stats.get("embedding_misses", 0) + hres.cache_stats.get("llm_misses", 0),
+                    ai_cache_size_mb=hres.cache_stats.get("db_size_mb", 0.0),
                     ai_executive_summary=hres.executive_summary,
                 )
                 metadata["dictionary_rows_changed"] = sum(
@@ -674,6 +706,8 @@ class ExcelAnalyzer:
                 row = {
                     "FILE": record.file_name,
                     "PERCORSO_FILE": record.file_path,
+                    "COMMESSA": record.order_id or "Non identificabile",
+                    "CONFIGURAZIONE_MACCHINA": record.machine_config or "N/D",
                     "FOGLIO": record.sheet,
                     "RIGA": record.excel_row,
                     "CELLA": record.cell,
@@ -709,11 +743,14 @@ class ExcelAnalyzer:
             errors=self.errors.copy(),
             unverified_date_records=list(self._unverified_date_records),
             excluded_records=list(self._excluded_records),
+            file_audit=list(self._file_audit),
+            order_summary=self._build_order_summary(records),
         )
 
     def _run_clustering(self, params: AnalysisParams, records: list[RowRecord], metadata: dict[str, object]) -> AnalysisReport:
         total_records = len(records)
         eligible_files = len({r.file_path for r in records})
+        valid_orders_count = int(self._file_stats.get("valid_orders_count", 0) or 0)
         self.log(f"Confronto righe utili: {total_records}\n")
 
         refined_groups: list[tuple[int, list[tuple[int, float]]]] = []
@@ -810,6 +847,19 @@ class ExcelAnalyzer:
             sheet_count = len({r.sheet for r in group_records})
             technical_codes = ", ".join(sorted({code for r in group_records for code in r.technical_codes}))
             owners_summary = self._aggregate_owners(group_records)
+            order_counts = Counter(r.order_id for r in group_records if r.order_identified and r.order_id)
+            orders_involved = len(order_counts)
+            recidive_orders = sum(cnt - 1 for cnt in order_counts.values() if cnt > 1)
+            if valid_orders_count > 0:
+                commesse_val: object = orders_involved
+                recidive_val: object = recidive_orders
+                incidenza_commesse: object = round(100 * orders_involved / valid_orders_count, 1)
+                denominatore_inc = f"{orders_involved}/{valid_orders_count} commesse"
+            else:
+                commesse_val = "N/D"
+                recidive_val = "N/D"
+                incidenza_commesse = "N/D"
+                denominatore_inc = "N/D (commesse non identificabili)"
 
             from .memory import key
             known_ids = {self._concepts[key(r.original_text)] for r in group_records if key(r.original_text) in self._concepts}
@@ -854,6 +904,8 @@ class ExcelAnalyzer:
                             "ID_GRUPPO_REVISIONE": rev_id,
                             "FILE": record.file_name,
                             "PERCORSO_FILE": record.file_path,
+                            "COMMESSA": record.order_id or "Non identificabile",
+                            "CONFIGURAZIONE_MACCHINA": record.machine_config or "N/D",
                             "FOGLIO": record.sheet,
                             "RIGA": record.excel_row,
                             "CELLA": record.cell,
@@ -879,6 +931,10 @@ class ExcelAnalyzer:
                         "PROPOSTA_SUDDIVISIONE": split_summary or "Nessuna suddivisione proposta",
                         "PROPOSTA_SUDDIVISIONE_GRUPPI": split_groups,
                         "FILE COINVOLTI": file_count,
+                        "COMMESSE COINVOLTE": commesse_val,
+                        "RECIDIVE COMMESSA": recidive_val,
+                        "INCIDENZA COMMESSE (%)": incidenza_commesse,
+                        "DENOMINATORE INCIDENZA": denominatore_inc,
                         "DATA PIU RECENTE": latest_date or "N/D",
                         "RESPONSABILE": owners_summary,
                         "CODICI_TECNICI": technical_codes,
@@ -900,6 +956,8 @@ class ExcelAnalyzer:
                         "ID_GRUPPO": valid_group_number,
                         "FILE": record.file_name,
                         "PERCORSO_FILE": record.file_path,
+                        "COMMESSA": record.order_id or "Non identificabile",
+                        "CONFIGURAZIONE_MACCHINA": record.machine_config or "N/D",
                         "FOGLIO": record.sheet,
                         "RIGA": record.excel_row,
                         "CELLA": record.cell,
@@ -933,6 +991,10 @@ class ExcelAnalyzer:
                 "RESPONSABILE": owners_summary,
                 "FILE COINVOLTI": file_count,
                 "INCIDENZA FILE (%)": round(100 * file_count / eligible_files, 1) if eligible_files else 0,
+                "COMMESSE COINVOLTE": commesse_val,
+                "RECIDIVE COMMESSA": recidive_val,
+                "INCIDENZA COMMESSE (%)": incidenza_commesse,
+                "DENOMINATORE INCIDENZA": denominatore_inc,
                 "FOGLI COINVOLTI": sheet_count,
                 "SCORE MEDIO VS RAPPRESENTANTE": round(mean(scores_vs_rep), 1) if scores_vs_rep else 0,
                 "CODICI_TECNICI": technical_codes,
@@ -945,13 +1007,16 @@ class ExcelAnalyzer:
             summary.append(row)
             self.log(
                 f"GRUPPO {valid_group_number}: {row['CONCETTO PRINCIPALE DEL GRUPPO']}\n"
-                f"  Occorrenze: {len(coherent_members)} | Data piu recente: {row['DATA PIU RECENTE']} | "
-                f"Responsabile: {owners_summary} | Score medio: {row['SCORE MEDIO VS RAPPRESENTANTE']}\n\n"
+                f"  Occorrenze: {len(coherent_members)} | Commesse coinvolte: {commesse_val} "
+                f"(recidive: {recidive_val}, incidenza: {incidenza_commesse}% su {denominatore_inc}) | "
+                f"Data piu recente: {row['DATA PIU RECENTE']} | Responsabile: {owners_summary} | "
+                f"Score medio: {row['SCORE MEDIO VS RAPPRESENTANTE']}\n\n"
             )
 
         if not summary:
             self.log("Nessun gruppo validato trovato con i parametri attuali.\n")
 
+        order_summary = self._build_order_summary(records)
         self.progress(100)
         self.status("Completato.")
         return AnalysisReport(
@@ -975,7 +1040,67 @@ class ExcelAnalyzer:
             unverified_date_records=list(self._unverified_date_records),
             excluded_records=list(self._excluded_records),
             memory_conflicts=memory_conflicts,
+            file_audit=list(self._file_audit),
+            order_summary=order_summary,
         )
+
+    def _build_order_summary(self, records: list[RowRecord]) -> list[dict[str, object]]:
+        """Costruisce il riepilogo per commessa univoca distinguendo file, revisioni, configurazioni e recidive."""
+        analyzed_entries = [row for row in self._file_audit if str(row.get("STATO", "")).startswith("Analizzato")]
+        orders_info: dict[str, dict[str, object]] = {}
+        for row in analyzed_entries:
+            is_ident = row.get("COMMESSA_IDENTIFICATA") == "Si"
+            ord_key = str(row.get("COMMESSA") or "Non identificabile") if is_ident else "Non identificabile"
+            entry = orders_info.setdefault(
+                ord_key,
+                {
+                    "identified": is_ident,
+                    "files": [],
+                    "revisions": set(),
+                    "configs": set(),
+                },
+            )
+            entry["files"].append(str(row.get("FILE", "")))
+            rev = str(row.get("REVISIONE", "") or "Base")
+            entry["revisions"].add(rev)
+            cfg = str(row.get("CONFIGURAZIONE_MACCHINA", "") or "")
+            if cfg and cfg != "N/D":
+                entry["configs"].add(cfg)
+
+        recs_by_order: dict[str, list[int]] = {}
+        for idx, rec in enumerate(records):
+            ord_key = rec.order_id if (rec.order_identified and rec.order_id) else "Non identificabile"
+            recs_by_order.setdefault(ord_key, []).append(idx)
+
+        summary_rows: list[dict[str, object]] = []
+        for ord_key in sorted(orders_info, key=lambda k: (k == "Non identificabile", k)):
+            info = orders_info[ord_key]
+            idxs = recs_by_order.get(ord_key, [])
+            grp_counts = Counter(
+                self._group_assignments[i] for i in idxs if i in self._group_assignments
+            )
+            recidive = sum(cnt - 1 for cnt in grp_counts.values() if cnt > 1)
+            if not info["identified"]:
+                stato = "Commessa non identificabile"
+            elif idxs:
+                stato = "Con anomalie"
+            else:
+                stato = "Senza anomalie"
+            summary_rows.append(
+                {
+                    "COMMESSA": ord_key,
+                    "IDENTIFICATA": "Si" if info["identified"] else "No",
+                    "FILE_ASSOCIATI": len(info["files"]),
+                    "ELENCO_FILE": ", ".join(info["files"]),
+                    "REVISIONI": ", ".join(sorted(info["revisions"])) or "Base",
+                    "CONFIGURAZIONE_MACCHINA": ", ".join(sorted(info["configs"])) or "N/D",
+                    "ANOMALIE_TOTALI": len(idxs),
+                    "GRUPPI_DISTINTI": len(grp_counts),
+                    "RECIDIVE_SU_COMMESSA": recidive,
+                    "STATO_COMMESSA": stato,
+                }
+            )
+        return summary_rows
 
     @staticmethod
     def _filter_coherent_members(

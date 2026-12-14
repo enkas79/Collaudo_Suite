@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
 from collections import Counter
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import pandas as pd
 
@@ -17,6 +19,156 @@ LogFn = Callable[[str], None]
 ProgressFn = Callable[[int], None]
 StatusFn = Callable[[str], None]
 StopFn = Callable[[], bool]
+
+
+_COPY_MARKER_RE = re.compile(
+    r"(?:^copia\s+di\s+|\s*[-_]\s*copia(?:\s*\(\d+\))?|\s*\(\d+\)$|\bcopy\b)",
+    re.IGNORECASE,
+)
+_REV_MARKER_RE = re.compile(r"(?:^|[\s._-])(?:rev(?:isione)?|r|v)[._\s-]*(\d{1,3})\b", re.IGNORECASE)
+_ISO_DATE_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:\d{4}[-_]\d{2}[-_]\d{2}|\d{2}[-_]\d{2}[-_]\d{4}|\d{8})(?![A-Za-z0-9])"
+)
+_ORDER_LABEL_RE = re.compile(
+    r"^\s*(?:n[°.\s]*\s*)?(?:commessa|odv|ordine(?:\s+di\s+vendita)?|matricola|job|comm\.?)\s*[:#=-]?\s*(.*)$",
+    re.IGNORECASE,
+)
+_CONFIG_LABEL_RE = re.compile(
+    r"^\s*(?:modello(?:\s+macchina)?|configurazione(?:\s+macchina)?|macchina|linea|tipo\s+macchina)\s*[:#=-]?\s*(.*)$",
+    re.IGNORECASE,
+)
+_ORDER_INLINE_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:CM|COM|COMM|ODV|ORD|JOB|MAT)[-_ ]?(\d{3,}[A-Z0-9/-]*)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_ORDER_YEAR_CODE_RE = re.compile(r"(?<![A-Za-z0-9])(20\d{2}[-_/]\d{3,6})(?![A-Za-z0-9])")
+_ORDER_DIGITS_RE = re.compile(r"(?<!\d)(\d{5,7})(?!\d)")
+_MACHINE_MODEL_RE = re.compile(
+    r"(?<![A-Za-z0-9])(HAWX(?:\s+E\d+)?|RAPIDA|GENYA|IGENYA|TRINITY|SMARTPRESS|CONTOURBRETON|FORTEZZA|MAXIMA|MATRIX|"
+    r"[345]\s*ASSI|BIMANDRINO|DOPPIA\s+TESTA|MONOTESTA)(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+
+
+def _compute_file_sha256(filepath: str) -> str:
+    h = hashlib.sha256()
+    with open(filepath, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _clean_order_token(raw: str) -> str:
+    val = " ".join(str(raw or "").strip().split())
+    val = re.sub(r"^[:#=\s-]+", "", val)
+    if not val or val.casefold() in {"n/d", "nd", "-", "na", "none", "null"}:
+        return ""
+    # Evita di scambiare una data per una commessa
+    if _ISO_DATE_TOKEN_RE.fullmatch(val):
+        return ""
+    if re.fullmatch(r"\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}", val):
+        return ""
+    # Pulisce eventuali suffissi di revisione/estensione attaccati al token
+    val = _REV_MARKER_RE.sub("", val).strip(" _-")
+    if len(val) < 3 or len(val) > 40:
+        return ""
+    if not any(ch.isdigit() for ch in val) and not re.search(r"[A-Z]{2,}", val, re.IGNORECASE):
+        return ""
+    return val.upper()
+
+
+def _parse_filename_order_metadata(filepath: str) -> dict[str, object]:
+    p = Path(filepath)
+    stem = p.stem
+    is_copy = bool(_COPY_MARKER_RE.search(stem))
+    rev_match = _REV_MARKER_RE.search(stem)
+    revision = f"Rev{int(rev_match.group(1))}" if rev_match else ""
+
+    cleaned = _COPY_MARKER_RE.sub(" ", stem)
+    cleaned = _REV_MARKER_RE.sub(" ", cleaned)
+    cleaned = _ISO_DATE_TOKEN_RE.sub(" ", cleaned)
+    base_doc_key = " ".join(re.split(r"[\s_-]+", cleaned.casefold())).strip() or stem.casefold()
+
+    order_id = ""
+    m_pref = _ORDER_INLINE_RE.search(cleaned)
+    if m_pref:
+        prefix = m_pref.group(0).split(m_pref.group(1))[0].strip(" -_").upper()
+        code = m_pref.group(1).upper()
+        order_id = f"{prefix}-{code}" if prefix and not code.startswith(prefix) else code
+    elif m_yr := _ORDER_YEAR_CODE_RE.search(cleaned):
+        order_id = m_yr.group(1).upper().replace("_", "/")
+    elif m_dig := _ORDER_DIGITS_RE.search(cleaned):
+        order_id = m_dig.group(1)
+
+    config_tokens = [m.group(1).upper() for m in _MACHINE_MODEL_RE.finditer(cleaned)]
+    machine_config = " ".join(dict.fromkeys(config_tokens))
+
+    return {
+        "is_copy": is_copy,
+        "revision": revision,
+        "base_doc_key": base_doc_key,
+        "filename_order_id": _clean_order_token(order_id),
+        "filename_machine_config": machine_config,
+    }
+
+
+def _extract_sheet_header_metadata(
+    xls: pd.ExcelFile,
+    sheet_name: str,
+    header_rows: int,
+) -> tuple[str, str]:
+    """Estrae commessa e configurazione macchina dalle righe di intestazione sopra la tabella dati."""
+    limit_rows = max(1, min(int(header_rows), 25))
+    try:
+        hdr_df = pd.read_excel(
+            xls,
+            sheet_name=sheet_name,
+            header=None,
+            nrows=limit_rows,
+            usecols=lambda c: c < 16,
+        )
+    except Exception:
+        return "", ""
+
+    order_id = ""
+    machine_config = ""
+    for row_vals in hdr_df.itertuples(index=False, name=None):
+        cells = ["" if pd.isna(v) else " ".join(str(v).strip().split()) for v in row_vals]
+        for col_idx, cell_text in enumerate(cells):
+            if not cell_text:
+                continue
+            if not order_id:
+                m_ord = _ORDER_LABEL_RE.match(cell_text)
+                if m_ord:
+                    candidate = _clean_order_token(m_ord.group(1))
+                    if not candidate:
+                        for nxt in cells[col_idx + 1 : col_idx + 4]:
+                            candidate = _clean_order_token(nxt)
+                            if candidate:
+                                break
+                    if candidate:
+                        order_id = candidate
+                elif (m_inline := _ORDER_INLINE_RE.search(cell_text)) and len(cell_text) <= 45:
+                    order_id = _clean_order_token(m_inline.group(0))
+
+            if not machine_config:
+                m_cfg = _CONFIG_LABEL_RE.match(cell_text)
+                if m_cfg:
+                    cfg_val = m_cfg.group(1).strip()
+                    if not cfg_val:
+                        for nxt in cells[col_idx + 1 : col_idx + 3]:
+                            if nxt:
+                                cfg_val = nxt
+                                break
+                    if cfg_val and cfg_val.casefold() not in {"n/d", "nd", "-"}:
+                        machine_config = cfg_val[:80]
+                elif _MACHINE_MODEL_RE.search(cell_text) and len(cell_text) <= 60:
+                    machine_config = " ".join(
+                        dict.fromkeys(m.group(1).upper() for m in _MACHINE_MODEL_RE.finditer(cell_text))
+                    )
+        if order_id and machine_config:
+            break
+    return order_id, machine_config
 
 
 def _period_bounds(months_back: int) -> tuple[date, date] | tuple[None, None]:
@@ -126,6 +278,8 @@ class ExcelDataLoader:
         self.unverified_date_records: list[dict[str, object]] = []
         self.excluded_records: list[dict[str, object]] = []
         self.exclusion_counts: dict[str, int] = {}
+        self.file_audit: list[dict[str, object]] = []
+        self.file_stats: dict[str, object] = {}
 
     def _warn(self, message: str) -> None:
         self.warnings.append(message)
@@ -145,10 +299,14 @@ class ExcelDataLoader:
         owner: str,
         reason: str,
         included_in_analysis: bool,
+        order_id: str = "",
+        machine_config: str = "",
     ) -> dict[str, object]:
         return {
             "FILE": file_name,
             "PERCORSO_FILE": file_path,
+            "COMMESSA": order_id or "Non identificabile",
+            "CONFIGURAZIONE_MACCHINA": machine_config or "N/D",
             "FOGLIO": sheet,
             "RIGA": excel_row,
             "CELLA": cell,
@@ -165,6 +323,7 @@ class ExcelDataLoader:
         records: list[RowRecord] = []
         self.unverified_date_records = []
         self.excluded_records = []
+        self.file_audit = []
         counts: Counter[str] = Counter()
 
         period_start, period_end = _period_bounds(self.params.period_months)
@@ -175,15 +334,48 @@ class ExcelDataLoader:
 
         estimated_units = max(len(self.params.files), 1)
         processed_files = 0
+        seen_resolved_paths: dict[str, str] = {}
+        seen_hashes: dict[str, str] = {}
+        seen_orders_revisions: dict[str, list[tuple[str, str]]] = {}
+        seen_orders_configs: dict[str, set[str]] = {}
+        seen_base_docs: dict[str, list[str]] = {}
+
+        files_imported = len(self.params.files)
+        files_analyzed = 0
+        files_discarded = 0
 
         for filepath in self.params.files:
             if self.stop_requested():
                 break
 
             file_name = os.path.basename(filepath)
+            fn_meta = _parse_filename_order_metadata(filepath)
+            fn_order_id = str(fn_meta["filename_order_id"] or "")
+            fn_config = str(fn_meta["filename_machine_config"] or "")
+            revision = str(fn_meta["revision"] or "")
+            is_copy = bool(fn_meta["is_copy"])
+            base_doc_key = str(fn_meta["base_doc_key"] or "")
+
             if not os.path.exists(filepath):
                 self._warn(f"File non trovato: {filepath}")
                 counts["file_or_sheet_error"] += 1
+                files_discarded += 1
+                self.file_audit.append(
+                    {
+                        "FILE": file_name,
+                        "PERCORSO_FILE": filepath,
+                        "STATO": "Scartato (File non trovato)",
+                        "COMMESSA": fn_order_id or "Non identificabile",
+                        "COMMESSA_IDENTIFICATA": "Si" if fn_order_id else "No",
+                        "CONFIGURAZIONE_MACCHINA": fn_config or "N/D",
+                        "REVISIONE": revision or "Base",
+                        "COPIA_RILEVATA": "Si" if is_copy else "No",
+                        "ANOMALIE_INCLUSE": 0,
+                        "ANOMALIE_ESCLUSE": 0,
+                        "SHA256_BREVE": "",
+                        "NOTE": "File non trovato su disco",
+                    }
+                )
                 self.excluded_records.append(
                     self._build_trace_row(
                         file_path=filepath,
@@ -197,11 +389,69 @@ class ExcelDataLoader:
                         owner="",
                         reason="File non trovato",
                         included_in_analysis=False,
+                        order_id=fn_order_id,
+                        machine_config=fn_config,
                     )
                 )
                 processed_files += 1
                 self.progress(int(processed_files / estimated_units * 35))
                 continue
+
+            resolved_path = os.path.realpath(filepath)
+            try:
+                file_sha256 = _compute_file_sha256(filepath)
+            except OSError:
+                file_sha256 = ""
+
+            duplicate_of = seen_resolved_paths.get(resolved_path)
+            if not duplicate_of and file_sha256:
+                duplicate_of = seen_hashes.get(file_sha256)
+            if duplicate_of:
+                dup_reason = f"Duplicato esatto di {duplicate_of}"
+                self._warn(f"File duplicato scartato ({file_name}): {dup_reason}.")
+                counts["file_or_sheet_error"] += 1
+                counts["duplicate_file"] += 1
+                files_discarded += 1
+                self.file_audit.append(
+                    {
+                        "FILE": file_name,
+                        "PERCORSO_FILE": filepath,
+                        "STATO": "Scartato (Duplicato esatto)",
+                        "COMMESSA": fn_order_id or "Non identificabile",
+                        "COMMESSA_IDENTIFICATA": "Si" if fn_order_id else "No",
+                        "CONFIGURAZIONE_MACCHINA": fn_config or "N/D",
+                        "REVISIONE": revision or "Base",
+                        "COPIA_RILEVATA": "Si",
+                        "ANOMALIE_INCLUSE": 0,
+                        "ANOMALIE_ESCLUSE": 0,
+                        "SHA256_BREVE": file_sha256[:12],
+                        "NOTE": dup_reason,
+                    }
+                )
+                self.excluded_records.append(
+                    self._build_trace_row(
+                        file_path=filepath,
+                        file_name=file_name,
+                        sheet="-",
+                        excel_row=0,
+                        cell="-",
+                        original_text="",
+                        raw_date="",
+                        date_iso=None,
+                        owner="",
+                        reason=dup_reason,
+                        included_in_analysis=False,
+                        order_id=fn_order_id,
+                        machine_config=fn_config,
+                    )
+                )
+                processed_files += 1
+                self.progress(int(processed_files / estimated_units * 35))
+                continue
+
+            seen_resolved_paths[resolved_path] = file_name
+            if file_sha256:
+                seen_hashes[file_sha256] = file_name
 
             self.status(f"Apertura {file_name}...")
             try:
@@ -209,6 +459,23 @@ class ExcelDataLoader:
             except Exception as exc:
                 self._warn(f"Impossibile aprire {file_name}: {exc}")
                 counts["file_or_sheet_error"] += 1
+                files_discarded += 1
+                self.file_audit.append(
+                    {
+                        "FILE": file_name,
+                        "PERCORSO_FILE": filepath,
+                        "STATO": "Scartato (Errore apertura)",
+                        "COMMESSA": fn_order_id or "Non identificabile",
+                        "COMMESSA_IDENTIFICATA": "Si" if fn_order_id else "No",
+                        "CONFIGURAZIONE_MACCHINA": fn_config or "N/D",
+                        "REVISIONE": revision or "Base",
+                        "COPIA_RILEVATA": "Si" if is_copy else "No",
+                        "ANOMALIE_INCLUSE": 0,
+                        "ANOMALIE_ESCLUSE": 0,
+                        "SHA256_BREVE": file_sha256[:12],
+                        "NOTE": f"Errore apertura file: {exc}",
+                    }
+                )
                 self.excluded_records.append(
                     self._build_trace_row(
                         file_path=filepath,
@@ -222,6 +489,8 @@ class ExcelDataLoader:
                         owner="",
                         reason=f"Errore apertura file: {exc}",
                         included_in_analysis=False,
+                        order_id=fn_order_id,
+                        machine_config=fn_config,
                     )
                 )
                 processed_files += 1
@@ -238,6 +507,23 @@ class ExcelDataLoader:
                             f"Foglio '{sheet}' non trovato in {file_name}. Fogli disponibili: {', '.join(xls.sheet_names)}"
                         )
                         counts["file_or_sheet_error"] += 1
+                        files_discarded += 1
+                        self.file_audit.append(
+                            {
+                                "FILE": file_name,
+                                "PERCORSO_FILE": filepath,
+                                "STATO": "Scartato (Foglio mancante)",
+                                "COMMESSA": fn_order_id or "Non identificabile",
+                                "COMMESSA_IDENTIFICATA": "Si" if fn_order_id else "No",
+                                "CONFIGURAZIONE_MACCHINA": fn_config or "N/D",
+                                "REVISIONE": revision or "Base",
+                                "COPIA_RILEVATA": "Si" if is_copy else "No",
+                                "ANOMALIE_INCLUSE": 0,
+                                "ANOMALIE_ESCLUSE": 0,
+                                "SHA256_BREVE": file_sha256[:12],
+                                "NOTE": f"Foglio '{sheet}' non trovato",
+                            }
+                        )
                         self.excluded_records.append(
                             self._build_trace_row(
                                 file_path=filepath,
@@ -251,6 +537,8 @@ class ExcelDataLoader:
                                 owner="",
                                 reason=f"Foglio '{sheet}' non trovato",
                                 included_in_analysis=False,
+                                order_id=fn_order_id,
+                                machine_config=fn_config,
                             )
                         )
                         processed_files += 1
@@ -258,11 +546,70 @@ class ExcelDataLoader:
                         continue
                     sheet_names = [sheet]
 
+                header_order = ""
+                header_config = ""
+                for s_name in sheet_names:
+                    h_ord, h_cfg = _extract_sheet_header_metadata(xls, str(s_name), self.start_row_idx)
+                    if h_ord and not header_order:
+                        header_order = h_ord
+                    if h_cfg and not header_config:
+                        header_config = h_cfg
+                    if header_order and header_config:
+                        break
+
+                order_id = header_order or fn_order_id
+                order_identified = bool(order_id)
+                machine_config = header_config or fn_config
+
+                file_notes: list[str] = []
+                if is_copy:
+                    msg = f"Il file '{file_name}' presenta marcatori di copia: verificare eventuale duplicazione logica."
+                    self._warn(msg)
+                    file_notes.append("Possibile copia")
+                if base_doc_key:
+                    prev_docs = seen_base_docs.setdefault(base_doc_key, [])
+                    if prev_docs:
+                        msg = (
+                            f"Possibile copia/revisione dello stesso giornale macchina: '{file_name}' "
+                            f"(precedente: '{prev_docs[0]}')."
+                        )
+                        self._warn(msg)
+                        file_notes.append(f"Variante di {prev_docs[0]}")
+                    prev_docs.append(file_name)
+
+                if order_identified:
+                    revs = seen_orders_revisions.setdefault(order_id, [])
+                    if revs:
+                        prev_desc = ", ".join(f"{fn} ({rv})" for fn, rv in revs)
+                        self._warn(
+                            f"Piu file associati alla commessa {order_id}: '{file_name}' ({revision or 'Base'}) "
+                            f"dopo [{prev_desc}]. Verificare che non siano copie o revisioni duplicate."
+                        )
+                        file_notes.append(f"Piu file su commessa {order_id}")
+                    revs.append((file_name, revision or "Base"))
+
+                    if machine_config:
+                        cfgs = seen_orders_configs.setdefault(order_id, set())
+                        if cfgs and machine_config not in cfgs:
+                            self._warn(
+                                f"Configurazioni macchina differenti rilevate per la commessa {order_id}: "
+                                f"{', '.join(sorted(cfgs | {machine_config}))}."
+                            )
+                            file_notes.append("Configurazione divergente")
+                        cfgs.add(machine_config)
+                else:
+                    file_notes.append("Commessa non identificabile")
+
                 wanted_cols = {self.target_col_idx}
                 if self.date_col_idx >= 0:
                     wanted_cols.add(self.date_col_idx)
                 if self.owner_col_idx >= 0:
                     wanted_cols.add(self.owner_col_idx)
+
+                file_had_valid_sheet = False
+                file_rows_included = 0
+                file_rows_excluded = 0
+                file_sheet_errors: list[str] = []
 
                 for sheet_name in sheet_names:
                     if self.stop_requested():
@@ -278,23 +625,35 @@ class ExcelDataLoader:
                     except Exception as exc:
                         self._warn(f"Errore lettura foglio '{sheet_name}' in {file_name}: {exc}")
                         counts["file_or_sheet_error"] += 1
+                        file_sheet_errors.append(f"Errore lettura '{sheet_name}'")
                         continue
 
                     if df.empty and self.target_col_idx not in df.columns:
+                        if header_order or header_config:
+                            file_had_valid_sheet = True
+                            continue
                         self._warn(
                             f"Foglio '{sheet_name}' vuoto o colonna analisi {index_to_col(self.target_col_idx)} assente in {file_name}."
                         )
+                        file_sheet_errors.append(f"Foglio '{sheet_name}' vuoto")
                         continue
 
                     if df.empty:
+                        if header_order or header_config:
+                            file_had_valid_sheet = True
+                            continue
                         self._warn(f"Foglio '{sheet_name}' vuoto in {file_name}.")
+                        file_sheet_errors.append(f"Foglio '{sheet_name}' vuoto")
                         continue
 
                     if self.target_col_idx not in df.columns:
                         self._warn(
                             f"Colonna analisi {index_to_col(self.target_col_idx)} assente in {file_name} / {sheet_name}."
                         )
+                        file_sheet_errors.append(f"Colonna {index_to_col(self.target_col_idx)} assente")
                         continue
+
+                    file_had_valid_sheet = True
 
                     date_col_available = self.date_col_idx >= 0 and self.date_col_idx in df.columns
                     if self.date_col_idx < 0:
@@ -354,6 +713,7 @@ class ExcelDataLoader:
                             self.params.algorithm != "semantico" or not any(c.isalnum() for c in original)
                         ):
                             counts["empty_or_invalid_text"] += 1
+                            file_rows_excluded += 1
                             self.excluded_records.append(
                                 self._build_trace_row(
                                     file_path=filepath,
@@ -367,6 +727,8 @@ class ExcelDataLoader:
                                     owner=owner,
                                     reason="Testo non analizzabile",
                                     included_in_analysis=False,
+                                    order_id=order_id,
+                                    machine_config=machine_config,
                                 )
                             )
                             continue
@@ -419,6 +781,7 @@ class ExcelDataLoader:
                                     counts["missing_date"] += 1
                                 else:
                                     counts["invalid_date"] += 1
+                                file_rows_excluded += 1
                                 trace_unverified = self._build_trace_row(
                                     file_path=filepath,
                                     file_name=file_name,
@@ -431,6 +794,8 @@ class ExcelDataLoader:
                                     owner=owner,
                                     reason=date_reason,
                                     included_in_analysis=False,
+                                    order_id=order_id,
+                                    machine_config=machine_config,
                                 )
                                 self.unverified_date_records.append(trace_unverified)
                                 self.excluded_records.append(dict(trace_unverified))
@@ -438,6 +803,7 @@ class ExcelDataLoader:
 
                             if is_future:
                                 counts["future_date"] += 1
+                                file_rows_excluded += 1
                                 self.excluded_records.append(
                                     self._build_trace_row(
                                         file_path=filepath,
@@ -451,12 +817,15 @@ class ExcelDataLoader:
                                         owner=owner,
                                         reason="Data futura",
                                         included_in_analysis=False,
+                                        order_id=order_id,
+                                        machine_config=machine_config,
                                     )
                                 )
                                 continue
 
                             if not (period_start_iso <= date_iso <= period_end_iso):
                                 counts["out_of_period"] += 1
+                                file_rows_excluded += 1
                                 self.excluded_records.append(
                                     self._build_trace_row(
                                         file_path=filepath,
@@ -470,6 +839,8 @@ class ExcelDataLoader:
                                         owner=owner,
                                         reason="Fuori periodo",
                                         included_in_analysis=False,
+                                        order_id=order_id,
+                                        machine_config=machine_config,
                                     )
                                 )
                                 continue
@@ -489,11 +860,14 @@ class ExcelDataLoader:
                                         owner=owner,
                                         reason=date_reason,
                                         included_in_analysis=True,
+                                        order_id=order_id,
+                                        machine_config=machine_config,
                                     )
                                 )
                             elif is_future:
                                 date_reason = "Data futura"
 
+                        file_rows_included += 1
                         records.append(
                             RowRecord(
                                 file_path=filepath,
@@ -511,6 +885,11 @@ class ExcelDataLoader:
                                 owner=owner,
                                 raw_date=raw_date_str,
                                 date_status=date_reason or "VERIFICATA",
+                                order_id=order_id,
+                                order_identified=order_identified,
+                                machine_config=machine_config,
+                                file_sha256=file_sha256,
+                                file_revision=revision,
                             )
                         )
 
@@ -523,6 +902,36 @@ class ExcelDataLoader:
                             f"{missing_dates} righe con data mancante escluse dal filtro temporale in {file_name} / {sheet_name}."
                         )
 
+                if file_had_valid_sheet:
+                    files_analyzed += 1
+                    if file_rows_included > 0:
+                        file_status = "Analizzato"
+                    elif file_rows_excluded > 0:
+                        file_status = "Analizzato (0 anomalie nel periodo)"
+                    else:
+                        file_status = "Analizzato (0 anomalie)"
+                else:
+                    files_discarded += 1
+                    counts["file_or_sheet_error"] += 1
+                    file_status = f"Scartato ({'; '.join(file_sheet_errors) or 'Nessun foglio valido'})"
+
+                self.file_audit.append(
+                    {
+                        "FILE": file_name,
+                        "PERCORSO_FILE": filepath,
+                        "STATO": file_status,
+                        "COMMESSA": order_id or "Non identificabile",
+                        "COMMESSA_IDENTIFICATA": "Si" if order_identified else "No",
+                        "CONFIGURAZIONE_MACCHINA": machine_config or "N/D",
+                        "REVISIONE": revision or "Base",
+                        "COPIA_RILEVATA": "Si" if is_copy else "No",
+                        "ANOMALIE_INCLUSE": file_rows_included,
+                        "ANOMALIE_ESCLUSE": file_rows_excluded,
+                        "SHA256_BREVE": file_sha256[:12],
+                        "NOTE": "; ".join(dict.fromkeys(file_notes + file_sheet_errors)) or "OK",
+                    }
+                )
+
             processed_files += 1
             self.progress(int(processed_files / estimated_units * 35))
 
@@ -534,6 +943,35 @@ class ExcelDataLoader:
             "out_of_period": int(counts["out_of_period"]),
             "empty_or_invalid_text": int(counts["empty_or_invalid_text"]),
             "file_or_sheet_error": int(counts["file_or_sheet_error"]),
+            "duplicate_file": int(counts["duplicate_file"]),
+        }
+
+        analyzed_entries = [row for row in self.file_audit if str(row.get("STATO", "")).startswith("Analizzato")]
+        valid_orders = {
+            str(row["COMMESSA"])
+            for row in analyzed_entries
+            if row.get("COMMESSA_IDENTIFICATA") == "Si" and row.get("COMMESSA")
+        }
+        unidentified_files_count = sum(1 for row in analyzed_entries if row.get("COMMESSA_IDENTIFICATA") != "Si")
+        orders_with_anomalies = {r.order_id for r in records if r.order_identified and r.order_id}
+        machine_configs = sorted(
+            {
+                str(row["CONFIGURAZIONE_MACCHINA"])
+                for row in analyzed_entries
+                if row.get("CONFIGURAZIONE_MACCHINA") and row.get("CONFIGURAZIONE_MACCHINA") != "N/D"
+            }
+        )
+        self.file_stats = {
+            "files_imported_count": files_imported,
+            "files_analyzed_count": files_analyzed,
+            "files_discarded_count": files_discarded,
+            "duplicate_files_discarded": int(counts["duplicate_file"]),
+            "unique_orders_count": len(valid_orders),
+            "valid_orders_count": len(valid_orders),
+            "unidentified_orders_count": unidentified_files_count,
+            "orders_with_anomalies_count": len(orders_with_anomalies),
+            "total_anomalies_count": len(records),
+            "machine_configurations": machine_configs,
         }
 
         by_file = Counter(r.file_name for r in records)
@@ -543,6 +981,13 @@ class ExcelDataLoader:
                 self.log(f"  - {file_name}: {count}\n")
         else:
             self.log("Nessuna riga utile letta.\n")
+
+        self.log(
+            f"Popolazione esaminata: file importati={files_imported}, "
+            f"file validamente analizzati={files_analyzed}, file scartati={files_discarded} | "
+            f"commesse univoche identificate={len(valid_orders)} "
+            f"(con anomalie={len(orders_with_anomalies)}, file senza commessa={unidentified_files_count}).\n"
+        )
 
         excluded_total = len(self.excluded_records)
         if not period_active:

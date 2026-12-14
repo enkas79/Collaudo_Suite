@@ -125,6 +125,21 @@ class ReviewRecordsPanel(QWidget):
         )
         self.sub_tabs.addTab(self.conflicts_table, "Conflitti memoria (0)")
 
+        # Sub-tab 8: Commesse e audit file (§10)
+        orders_tab = QWidget()
+        orders_layout = QVBoxLayout(orders_tab)
+        orders_splitter = QSplitter(Qt.Orientation.Vertical)
+        self.orders_summary_table = self._make_table(
+            ["Commessa", "Stato", "File", "Revisioni", "Configurazione", "Anomalie", "Gruppi", "Recidive", "Elenco file"]
+        )
+        self.file_audit_table = self._make_table(
+            ["File", "Stato", "Commessa", "Rev.", "Configurazione", "Incluse", "Escluse", "Note"]
+        )
+        orders_splitter.addWidget(self.orders_summary_table)
+        orders_splitter.addWidget(self.file_audit_table)
+        orders_layout.addWidget(orders_splitter, 1)
+        self.sub_tabs.addTab(orders_tab, "Commesse e audit file (0)")
+
         self._update_action_state()
 
     @staticmethod
@@ -137,7 +152,19 @@ class ReviewRecordsPanel(QWidget):
         table.setWordWrap(True)
         hdr = table.horizontalHeader()
         for col_idx, name in enumerate(headers):
-            if name in {"Descrizione originale", "Motivazione", "Anomalie incompatibili", "Proposta suddivisione", "Dettaglio", "Descrizione A", "Descrizione B", "Motivo esclusione", "Motivo isolamento"}:
+            if name in {
+                "Descrizione originale",
+                "Motivazione",
+                "Anomalie incompatibili",
+                "Proposta suddivisione",
+                "Dettaglio",
+                "Descrizione A",
+                "Descrizione B",
+                "Motivo esclusione",
+                "Motivo isolamento",
+                "Elenco file",
+                "Note",
+            }:
                 hdr.setSectionResizeMode(col_idx, QHeaderView.ResizeMode.Stretch)
             else:
                 hdr.setSectionResizeMode(col_idx, QHeaderView.ResizeMode.ResizeToContents)
@@ -176,6 +203,8 @@ class ReviewRecordsPanel(QWidget):
                 self.unverified_dates_table,
                 self.excluded_table,
                 self.conflicts_table,
+                self.orders_summary_table,
+                self.file_audit_table,
             ):
                 tbl.setRowCount(0)
             self._update_tab_counts()
@@ -233,9 +262,44 @@ class ReviewRecordsPanel(QWidget):
             report.memory_conflicts,
             ["TIPO_CONFLITTO", "DESCRIZIONE A", "DESCRIZIONE B", "DETTAGLIO"],
         )
+        self._fill_table(
+            self.orders_summary_table,
+            getattr(report, "order_summary", []) or [],
+            [
+                "COMMESSA",
+                "STATO_COMMESSA",
+                "FILE_ASSOCIATI",
+                "REVISIONI",
+                "CONFIGURAZIONE_MACCHINA",
+                "ANOMALIE_TOTALI",
+                "GRUPPI_DISTINTI",
+                "RECIDIVE_SU_COMMESSA",
+                "ELENCO_FILE",
+            ],
+        )
+        self._fill_table(
+            self.file_audit_table,
+            getattr(report, "file_audit", []) or [],
+            [
+                "FILE",
+                "STATO",
+                "COMMESSA",
+                "REVISIONE",
+                "CONFIGURAZIONE_MACCHINA",
+                "ANOMALIE_INCLUSE",
+                "ANOMALIE_ESCLUSE",
+                "NOTE",
+            ],
+        )
 
         self._update_tab_counts()
+        meta = report.metadata or {}
+        files_info = (
+            f"{meta.get('files_analyzed_count', 0)}/{meta.get('files_imported_count', meta.get('files_count', 0))}"
+        )
+        denom_info = meta.get("incidence_denominator_value", "N/D")
         self.lbl_summary.setText(
+            f"File analizzati/importati: {files_info} | Denominatore commesse: {denom_info} | "
             f"Righe raggruppate: {len(report.detail)} | Gruppi da riesaminare: {len(rev_groups)} | "
             f"Anomalie isolate: {len(report.isolated_records)} | Critiche (Sicurezza): {len(report.critical_records)} | "
             f"Non classificate: {len(report.unclassified_records)} | Senza data verificata: {len(report.unverified_date_records)} | "
@@ -259,6 +323,7 @@ class ReviewRecordsPanel(QWidget):
             f"Senza data verificata ({self.unverified_dates_table.rowCount()})",
             f"Record esclusi ({self.excluded_table.rowCount()})",
             f"Conflitti memoria ({self.conflicts_table.rowCount()})",
+            f"Commesse e audit file ({self.orders_summary_table.rowCount()}/{self.file_audit_table.rowCount()})",
         ]
         for idx, text in enumerate(titles):
             self.sub_tabs.setTabText(idx, text)

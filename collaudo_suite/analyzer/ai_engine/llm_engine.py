@@ -10,7 +10,7 @@ from typing import Any
 
 import psutil
 
-from .cache_manager import AICacheManager
+from .cache_manager import NORMALIZATION_RULES_VERSION, AICacheManager, compute_model_fingerprint
 from .config import AIConfig, LLMModelSpec
 from .hardware_detector import HardwareDetector, HardwareSnapshot
 from .prompts import (
@@ -59,6 +59,17 @@ class LocalLLMEngine:
         self.warnings: list[str] = []
         self.calls_count: int = 0
         self._pipeline: Any = None
+
+    def model_fingerprint(self) -> str:
+        return compute_model_fingerprint(self.model_dir, "openvino_genai")
+
+    def _inference_cache_params(self, max_new_tokens: int) -> dict[str, Any]:
+        return {
+            "max_new_tokens": int(max_new_tokens),
+            "disable_thinking": bool(self.spec.disable_thinking),
+            "temperature": 0.0,
+            "repetition_penalty": 1.05,
+        }
 
     def model_ready(self) -> tuple[bool, str]:
         d = self.model_dir
@@ -218,6 +229,9 @@ class LocalLLMEngine:
                 model_id=self.spec.id,
                 dictionary_sha256=self.dictionary_sha256,
                 prompt_version=PROMPT_VERSION,
+                model_fingerprint=self.model_fingerprint(),
+                inference_params=self._inference_cache_params(int(self.spec.max_new_tokens)),
+                normalization_version=NORMALIZATION_RULES_VERSION,
             )
             cached = self.cache.get_llm(ckey)
             if cached is not None:
@@ -265,6 +279,9 @@ class LocalLLMEngine:
                 model_id=self.spec.id,
                 dictionary_sha256=self.dictionary_sha256,
                 prompt_version=PROMPT_VERSION,
+                model_fingerprint=self.model_fingerprint(),
+                inference_params=self._inference_cache_params(220),
+                normalization_version=NORMALIZATION_RULES_VERSION,
             )
             cached = self.cache.get_llm(ckey)
             if cached is not None:
@@ -303,6 +320,9 @@ class LocalLLMEngine:
                 model_id=self.spec.id,
                 dictionary_sha256=self.dictionary_sha256,
                 prompt_version=PROMPT_VERSION,
+                model_fingerprint=self.model_fingerprint(),
+                inference_params=self._inference_cache_params(260),
+                normalization_version=NORMALIZATION_RULES_VERSION,
             )
             cached = self.cache.get_llm(ckey)
             if cached is not None:
@@ -340,6 +360,9 @@ class LocalLLMEngine:
                 model_id=self.spec.id,
                 dictionary_sha256=self.dictionary_sha256,
                 prompt_version=PROMPT_VERSION,
+                model_fingerprint=self.model_fingerprint(),
+                inference_params=self._inference_cache_params(320),
+                normalization_version=NORMALIZATION_RULES_VERSION,
             )
             cached = self.cache.get_llm(ckey)
             if cached is not None and isinstance(cached.get("summary_text"), str):

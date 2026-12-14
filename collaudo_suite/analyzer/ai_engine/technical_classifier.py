@@ -39,7 +39,10 @@ class HybridTechnicalClassifier:
                 "CATEGORIA PROPOSTA": base_cat,
                 "COMPONENTE_AI": "",
                 "SINTOMO_AI": "",
+                "MODALITA_GUASTO_AI": "",
+                "CONDIZIONE_OPERATIVA_AI": "",
                 "CAUSA_IPOTETICA_AI": "",
+                "CAUSA_CONFERMATA_AI": "",
                 "INTERVENTO_AI": "",
                 "CONCETTO_DIZIONARIO_BRETON": concetti_breton,
             }
@@ -58,7 +61,10 @@ class HybridTechnicalClassifier:
             "CATEGORIA PROPOSTA": final_cat,
             "COMPONENTE_AI": str(llm_info.get("componente", "") or "").strip(),
             "SINTOMO_AI": str(llm_info.get("sintomo", "") or "").strip(),
+            "MODALITA_GUASTO_AI": str(llm_info.get("modalita_guasto", "") or "").strip(),
+            "CONDIZIONE_OPERATIVA_AI": str(llm_info.get("condizione_operativa", "") or "").strip(),
             "CAUSA_IPOTETICA_AI": str(llm_info.get("causa_ipotetica", "") or "").strip(),
+            "CAUSA_CONFERMATA_AI": str(llm_info.get("causa_confermata", "") or "").strip(),
             "INTERVENTO_AI": str(llm_info.get("intervento_correttivo", "") or "").strip(),
             "CONCETTO_DIZIONARIO_BRETON": concetti_breton,
         }
@@ -68,6 +74,7 @@ class HybridTechnicalClassifier:
             [{"CATEGORIA PROPOSTA": it.get("CATEGORIA PROPOSTA", "Non classificata")} for it in items]
         )
         components = sorted({it.get("COMPONENTE_AI", "") for it in items if it.get("COMPONENTE_AI", "").strip()})
+        modes = sorted({it.get("MODALITA_GUASTO_AI", "") for it in items if it.get("MODALITA_GUASTO_AI", "").strip()})
         breton = sorted(
             {
                 part.strip()
@@ -76,8 +83,11 @@ class HybridTechnicalClassifier:
                 if part.strip()
             }
         )
-        return {
+        out = {
             "CATEGORIA PROPOSTA": base.get("CATEGORIA PROPOSTA", "Non classificata"),
             "COMPONENTI_AI": ", ".join(components),
             "CONCETTO_DIZIONARIO_BRETON": ", ".join(breton[:3]),
         }
+        if modes:
+            out["MODALITA_GUASTO_AI"] = ", ".join(modes[:3])
+        return out

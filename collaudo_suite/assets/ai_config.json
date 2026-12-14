@@ -13,6 +13,7 @@
   "max_ram_gb": 12.0,
   "fallback_to_cpu": true,
   "enable_cache": true,
+  "cache_max_mb": 512,
   "max_llm_pairs_hybrid": 80,
   "max_llm_clusters_hybrid": 40,
   "uncertainty_margin_low": 15.0,

@@ -102,6 +102,7 @@ class AIConfig:
     max_ram_gb: float = 12.0
     fallback_to_cpu: bool = True
     enable_cache: bool = True
+    cache_max_mb: int = 512
     max_llm_pairs_hybrid: int = 80
     max_llm_clusters_hybrid: int = 40
     llm_timeout_sec: float = 45.0
@@ -288,6 +289,7 @@ def load_ai_config(path: str | Path | None = None) -> AIConfig:
         max_ram_gb=max(2.0, float(merged.get("max_ram_gb", 12.0))),
         fallback_to_cpu=bool(merged.get("fallback_to_cpu", True)),
         enable_cache=bool(merged.get("enable_cache", True)),
+        cache_max_mb=max(16, int(merged.get("cache_max_mb", 512))),
         max_llm_pairs_hybrid=max(5, int(merged.get("max_llm_pairs_hybrid", 80))),
         max_llm_clusters_hybrid=max(5, int(merged.get("max_llm_clusters_hybrid", 40))),
         llm_timeout_sec=max(5.0, float(merged.get("llm_timeout_sec", 45.0))),

@@ -6,7 +6,7 @@ import math
 import re
 from typing import Any
 
-PROMPT_VERSION = "1.2.0"
+PROMPT_VERSION = "1.3.0"
 
 DECISION_ACCEPTED = "ACCEPTED"
 DECISION_REJECTED = "REJECTED"
@@ -24,6 +24,12 @@ PAIR_STATES = {
     "informazioni_insufficienti",
 }
 
+_ANOMALY_OPTIONAL_KEYS = (
+    "modalita_guasto",
+    "condizione_operativa",
+    "causa_confermata",
+)
+
 ANOMALY_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
@@ -31,7 +37,10 @@ ANOMALY_SCHEMA: dict[str, Any] = {
         "asse": {"type": "string"},
         "codice_allarme": {"type": "string"},
         "sintomo": {"type": "string"},
+        "modalita_guasto": {"type": "string"},
+        "condizione_operativa": {"type": "string"},
         "causa_ipotetica": {"type": "string"},
+        "causa_confermata": {"type": "string"},
         "intervento_correttivo": {"type": "string"},
         "descrizione_sintetica": {"type": "string"},
         "categoria_tecnica": {"type": "string"},
@@ -103,10 +112,13 @@ def build_anomaly_analysis_prompt(
     return (
         "Sei un ingegnere di collaudo CNC esperto di macchine utensili Breton.\n"
         "Analizza SOLO i dati reali forniti sotto. Non inventare codici, assi, misure o cause non supportate dal testo.\n"
-        "Distingui chiaramente sintomo, ipotesi causale (solo se deducibile) e intervento correttivo.\n"
+        "Distingui chiaramente: componente interessato, sintomo osservato, modalita di guasto, "
+        "condizione operativa, causa ipotetica, causa confermata (solo se esplicita nel testo) e azione correttiva. "
+        "Non confondere mai il sintomo con la causa.\n"
         "Esprimi 'confidenza' come numero decimale tra 0.0 e 1.0.\n"
         "Rispondi ESCLUSIVAMENTE con un oggetto JSON valido con queste chiavi esatte:\n"
-        '{"componente":"","asse":"","codice_allarme":"","sintomo":"","causa_ipotetica":"",'
+        '{"componente":"","asse":"","codice_allarme":"","sintomo":"","modalita_guasto":"",'
+        '"condizione_operativa":"","causa_ipotetica":"","causa_confermata":"",'
         '"intervento_correttivo":"","descrizione_sintetica":"","categoria_tecnica":"","confidenza":0.0}\n'
         f"Testo originale: {original_text}\n"
         f"Testo normalizzato: {normalized_text}\n"
@@ -205,15 +217,21 @@ def _normalize_confidence(raw: Any) -> float:
     return round(val, 4)
 
 
-def _check_schema_keys(payload: Any, required_keys: list[str]) -> str | None:
+def _check_schema_keys(
+    payload: Any,
+    required_keys: list[str],
+    *,
+    optional_keys: tuple[str, ...] | list[str] = (),
+) -> str | None:
     if not isinstance(payload, dict) or not payload:
         return "Payload JSON assente, vuoto o non oggetto."
     req_set = set(required_keys)
+    allowed_set = req_set | set(optional_keys)
     got_set = set(payload.keys())
     missing = sorted(req_set - got_set)
     if missing:
         return f"Campi obbligatori mancanti: {', '.join(missing)}."
-    extra = sorted(got_set - req_set)
+    extra = sorted(got_set - allowed_set)
     if extra:
         return f"Campi non previsti nello schema: {', '.join(extra)}."
     return None
@@ -260,7 +278,10 @@ def build_error_anomaly_result(fallback_text: str, reason: str) -> dict[str, Any
         "asse": "",
         "codice_allarme": "",
         "sintomo": fallback_text,
+        "modalita_guasto": "",
+        "condizione_operativa": "",
         "causa_ipotetica": "",
+        "causa_confermata": "",
         "intervento_correttivo": "",
         "descrizione_sintetica": fallback_text[:120],
         "categoria_tecnica": "Non classificata",
@@ -336,7 +357,11 @@ def validate_pair_payload(payload: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def validate_anomaly_payload(payload: dict[str, Any] | None, fallback_text: str) -> dict[str, Any]:
-    key_err = _check_schema_keys(payload, ANOMALY_SCHEMA["required"])
+    key_err = _check_schema_keys(
+        payload,
+        ANOMALY_SCHEMA["required"],
+        optional_keys=_ANOMALY_OPTIONAL_KEYS,
+    )
     if key_err is not None:
         return build_error_anomaly_result(
             fallback_text,
@@ -358,6 +383,10 @@ def validate_anomaly_payload(payload: dict[str, Any] | None, fallback_text: str)
         if not isinstance(payload[field_name], str):
             return build_error_anomaly_result(fallback_text, f"Campo '{field_name}' non stringa.")
 
+    for opt_name in _ANOMALY_OPTIONAL_KEYS:
+        if opt_name in payload and not isinstance(payload[opt_name], str):
+            return build_error_anomaly_result(fallback_text, f"Campo '{opt_name}' non stringa.")
+
     try:
         conf = _normalize_confidence(payload["confidenza"])
     except ValueError as exc:
@@ -373,7 +402,10 @@ def validate_anomaly_payload(payload: dict[str, Any] | None, fallback_text: str)
         "asse": payload["asse"].strip(),
         "codice_allarme": payload["codice_allarme"].strip(),
         "sintomo": sintomo,
+        "modalita_guasto": str(payload.get("modalita_guasto", "") or "").strip(),
+        "condizione_operativa": str(payload.get("condizione_operativa", "") or "").strip(),
         "causa_ipotetica": payload["causa_ipotetica"].strip(),
+        "causa_confermata": str(payload.get("causa_confermata", "") or "").strip(),
         "intervento_correttivo": payload["intervento_correttivo"].strip(),
         "descrizione_sintetica": desc_sint,
         "categoria_tecnica": cat_tec,

@@ -96,3 +96,51 @@ Tutte le criticità §4–§9 confermate nell'audit sopra riportato sono state r
 - **`ruff check collaudo_suite tests tools`**: `All checks passed!` (0 errori).
 - **`pytest -v`**: **107 passed in 81.19s** (0 fallimenti).
 
+---
+
+## 7. Verifica puntuale delle criticità di Fase 2 (§10–§14)
+
+- **Versione baseline Fase 2**: `2.4.2` (`master` commit `b4e590e`, branch `feat/phase2-stats-ai-v243`)
+- **Versione obiettivo Fase 2**: `2.4.3` *(progressione coerente rispetto alla baseline reale `2.4.1` -> Fase 1 `2.4.2`)*
+
+### §10 — Correttezza degli indicatori statistici (`data_loader.py`, `models.py`, `analysis.py`, `exporters.py`, `review_ui.py`)
+**Stato: CONFERMATA.**
+- `ExcelAnalyzer._run_clustering()` utilizza solo `files_count = len(params.files)` e `eligible_files = len({r.file_path for r in records})` per calcolare `FILE COINVOLTI` e `INCIDENZA FILE (%)`.
+- Manca l'identificazione univoca delle commesse (`order_id`), la distinzione tra file importati, file validamente analizzati (inclusi quelli con 0 anomalie), file scartati, duplicati SHA-256, copie (`Copia di...`, `(1)`), revisioni (`Rev1`, `r02`, `v2`), commesse non identificabili e configurazioni macchina (`machine_config`).
+- Mancano `COMMESSE COINVOLTE`, `RECIDIVE COMMESSA`, `INCIDENZA COMMESSE (%)` con esposizione esplicita del denominatore e stato `"N/D"` quando il denominatore non è determinabile.
+
+### §11 — Miglioramento del raggruppamento semantico (`semantic.py`, `dictionary_manager.py`, `prompts.py`, `technical_classifier.py`)
+**Stato: CONFERMATA.**
+- `semantic.compatible()` e `BretonDictionaryManager.check_technical_conflict()` gestiscono negazioni semplici, codici numerici, porte aperte/chiuse, ON/OFF, aperto/chiuso e sinistro/destro, ma **non** bloccano sistematicamente assi diversi (`X/Y/Z/A/B/C`), posizioni (`alto/basso`, `superiore/inferiore`, `anteriore/posteriore`), pressioni/giochi opposti (`troppo alta/troppo bassa`, `gioco eccessivo/assenza di gioco`), stati operativi opposti (`non si avvia/non si arresta`, `non sale/non scende`, `mancato intervento/intervento intempestivo`) e fluidi/media differenti (`acqua/olio/aria/grasso`).
+- Lo schema di analisi anomalia (`prompts.py` / `technical_classifier.py`) non distingue esplicitamente `modalita_guasto`, `condizione_operativa` e `causa_confermata` (lasciando solo `sintomo`, `causa_ipotetica`, `intervento_correttivo`).
+
+### §12 — Ottimizzazione della cache AI (`cache_manager.py`, `embedding_engine.py`, `llm_engine.py`, `config.py`, `app.py`)
+**Stato: CONFERMATA.**
+- `make_embedding_key()` usa solo `(model_id, dictionary_sha256, is_query, text)` e `make_llm_key()` non include il fingerprint reale di modello/tokenizer, la versione delle regole di normalizzazione né i parametri effettivi di inferenza (max_length, pooling, padding_side, prefix, temperature, max_new_tokens, structured_output).
+- Mancano dimensione DB su disco (`db_size_bytes` / `db_size_mb`), pulizia selettiva (`embeddings`, `llm`, `model_id`, età), limite dimensionale configurabile con eviction LRU (`cache_max_mb`), gestione difensiva di errori/corruzione SQLite e controlli UI per ispezione/pulizia cache senza toccare `AssociationMemory`.
+
+### §13 — Prestazioni e gestione della RAM (`hybrid_engine.py`, `embedding_engine.py`, `config.py`, `analysis.py`)
+**Stato: CONFERMATA.**
+- `HybridAIEngine.run_hybrid_clustering()` (riga 345) alloca l'intera matrice densa `cos_mat = vecs_u @ vecs_u.T` (`O(n²)` float32).
+- `AIConfig.max_ram_gb` (`12.0` GB default) non viene applicato né monitorato a runtime come budget operativo.
+- Manca un report strutturato delle prestazioni per fase (normalizzazione, embedding, pre-selezione, clustering, LLM), rapporto di deduplica, tasso cache hit e rispetto del budget RAM.
+
+### §14 — Benchmark comparativo dei motori (`benchmark.py`, `tools/benchmark_ai.py`, `app.py`)
+**Stato: CONFERMATA.**
+- `benchmark.py` valuta solo i modelli embedding (escludendo `combinato` classico e `ibrido` + LLM) su appena **10 coppie** derivate dalle stesse Evidenze Breton del dizionario, e non calcola `cluster_accuracy` né `llm_calls`.
+- Manca un dataset di validazione indipendente da dizionari e regole con almeno **500 coppie** etichettate e marcatura trasparente dell'origine (`"synthetic_test"` vs `"operator_approved_real"`).
+
+### Rischi di regressione Fase 2
+1. Mantenere intatti `INCIDENZA FILE (%)`, `FILE COINVOLTI`, l'export essenziale a 4 colonne (`test_owner_pdf.py`), e i contratti `test_v20.py` e `test_gui.py`.
+2. Non modificare `Dizionario_tecnico.csv`, `Dizionario_sinonimi_Breton.json` né `associations.sqlite3`.
+3. Mantenere retrocompatibilità dei validatori JSON esistenti (`validate_anomaly_payload` con le 9 chiavi storiche ancora valide) e delle firme di `AICacheManager` e `run_benchmark_suite`.
+
+---
+
+## 8. Stato chiusura Fase 2 (`v2.4.3`)
+
+Tutte le criticità §10–§14 confermate nella sezione 7 sono state implementate, verificate e consolidate in `v2.4.3` (incluse correzioni emerse durante i test di regressione su regex confini `_` nei nomi file in `data_loader.py`, regex `\bass[ei]` in `semantic.py` e chiusura deterministica degli handle SQLite su Windows in `cache_manager.py`):
+- **`ruff check collaudo_suite tests tools`**: `All checks passed!` (0 errori).
+- **`pytest -v`**: **115 passed in 149.18s** (0 fallimenti, inclusi gli 8 test dedicati in `tests/test_phase2_stats_ai.py`).
+- **`tools/benchmark_ai.py --dataset independent`**: benchmark su `400` anomalie e `540` coppie etichettate (`dataset_origin = "synthetic_test"`), con confronto reale Classico vs Embedding locali disponibili vs Ibrido/modelli non presenti segnalati in modo trasparente.
+

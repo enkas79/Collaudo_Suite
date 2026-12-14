@@ -30,6 +30,7 @@ _CELL_BORDER = Border(left=_THIN_SIDE, right=_THIN_SIDE, top=_THIN_SIDE, bottom=
 
 _FLOAT_COLUMNS = {
     "INCIDENZA FILE (%)",
+    "INCIDENZA COMMESSE (%)",
     "SCORE_KEYWORD",
     "SCORE_VS_RAPPRESENTANTE",
     "SCORE MEDIO VS RAPPRESENTANTE",
@@ -42,11 +43,31 @@ _INT_COLUMNS = {
     "Occorrenze",
     "FILE COINVOLTI",
     "FOGLI COINVOLTI",
+    "COMMESSE COINVOLTE",
+    "RECIDIVE COMMESSA",
+    "ANOMALIE_INCLUSE",
+    "ANOMALIE_ESCLUSE",
+    "FILE_ASSOCIATI",
+    "ANOMALIE_TOTALI",
+    "GRUPPI_DISTINTI",
+    "RECIDIVE_SU_COMMESSA",
 }
 _METADATA_LABELS = {
     "created_at": "Data generazione report",
     "files_count": "Numero file selezionati",
+    "files_imported_count": "File importati",
+    "files_analyzed_count": "File validamente analizzati",
+    "files_discarded_count": "File scartati",
+    "duplicate_files_discarded": "File duplicati scartati",
     "eligible_files": "File con righe ammissibili",
+    "unique_orders_count": "Commesse univoche identificate",
+    "valid_orders_count": "Denominatore commesse valide",
+    "unidentified_orders_count": "File senza commessa identificabile",
+    "orders_with_anomalies_count": "Commesse con anomalie",
+    "total_anomalies_count": "Totale anomalie incluse",
+    "machine_configurations": "Configurazioni macchina rilevate",
+    "incidence_denominator_type": "Tipo denominatore incidenza",
+    "incidence_denominator_value": "Denominatore incidenza commesse",
     "sheet_mode": "Foglio analizzato",
     "start_row": "Riga iniziale",
     "target_col": "Colonna testo anomalia",
@@ -109,9 +130,16 @@ _METADATA_LABELS = {
     "llm_active": "LLM attivo",
     "llm_calls": "Chiamate LLM eseguite",
     "ai_peak_ram_mb": "Picco RAM processo (MB)",
-    "ai_elapsed_sec": "Tempo AI (s)",
+    "ai_ram_budget_gb": "Budget RAM AI (GB)",
+    "ai_effective_batch_size": "Batch embedding effettivo",
+    "ai_elapsed_sec": "Tempo AI totale (s)",
+    "ai_timing_norm_sec": "Tempo normalizzazione (s)",
+    "ai_timing_embed_sec": "Tempo embedding (s)",
+    "ai_timing_cluster_sec": "Tempo clustering (s)",
+    "ai_timing_llm_sec": "Tempo LLM (s)",
     "ai_cache_hits": "Cache AI hits",
     "ai_cache_misses": "Cache AI misses",
+    "ai_cache_size_mb": "Dimensione cache AI (MB)",
     "ai_executive_summary": "Sintesi esecutiva LLM",
     "WARNING": "Avviso",
     "ERROR": "Errore",
@@ -171,10 +199,21 @@ def _metadata_rows(report: AnalysisReport) -> list[dict[str, object]]:
 def _summary_kpis(report: AnalysisReport) -> list[tuple[str, str]]:
     meta = report.metadata
     mode_label = "Ricerca parola chiave" if report.mode == "with_keywords" else "Raggruppamento anomalie"
+    files_analyzed = meta.get("files_analyzed_count")
+    files_imported = meta.get("files_imported_count", meta.get("files_count"))
+    files_kpi = f"{files_analyzed}/{files_imported}" if files_analyzed is not None else str(files_imported or "N/D")
+    valid_orders = meta.get("valid_orders_count")
+    orders_with_anom = meta.get("orders_with_anomalies_count")
+    if valid_orders is not None:
+        orders_kpi = f"{orders_with_anom or 0}/{valid_orders}" if int(valid_orders) > 0 else "N/D"
+    else:
+        orders_kpi = "N/D"
     kpis = [
         ("Modalita analisi", mode_label),
         ("Motore", str(meta.get("algorithm", "N/D"))),
-        ("Righe lette", str(meta.get("records_read", len(report.review_rows) or 0))),
+        ("File analizz./imp.", files_kpi),
+        ("Commesse anom./val.", orders_kpi),
+        ("Anomalie lette", str(meta.get("records_read", len(report.review_rows) or 0))),
     ]
     if report.mode == "with_keywords":
         kpis.append(("Corrispondenze", str(meta.get("hits", len(report.summary)))))
@@ -397,6 +436,8 @@ def _export_xlsx(report: AnalysisReport, path: str, *, essential: bool = False) 
         if not essential:
             extra_sheets = [
                 ("Dettaglio", report.detail),
+                ("Commesse", report.order_summary),
+                ("Audit file e commesse", report.file_audit),
                 ("Gruppi da riesaminare", _review_group_table_rows(report)),
                 ("Membri riesame", report.review_group_members),
                 ("Anomalie isolate", report.isolated_records),
@@ -434,6 +475,8 @@ def _export_csv(report: AnalysisReport, path: str, *, essential: bool = False) -
 
     extra_csvs = [
         ("_dettaglio.csv", report.detail),
+        ("_commesse.csv", report.order_summary),
+        ("_audit_file_commesse.csv", report.file_audit),
         ("_gruppi_da_riesaminare.csv", _review_group_table_rows(report)),
         ("_membri_riesame.csv", report.review_group_members),
         ("_isolate.csv", report.isolated_records),
@@ -506,6 +549,8 @@ def _export_txt(report: AnalysisReport, path: str, *, essential: bool = False) -
 
         txt_sections = [
             ("DETTAGLIO", report.detail),
+            ("COMMESSE ESAMINATE", report.order_summary),
+            ("AUDIT FILE E COMMESSE", report.file_audit),
             ("GRUPPI DA RIESAMINARE", _review_group_table_rows(report)),
             ("MEMBRI GRUPPI DA RIESAMINARE", report.review_group_members),
             ("ANOMALIE ISOLATE", report.isolated_records),
@@ -607,6 +652,8 @@ def _export_docx(report: AnalysisReport, path: str, *, essential: bool = False) 
 
     docx_sections = [
         ("Dettaglio", report.detail, Pt(7.5)),
+        ("Commesse esaminate", report.order_summary, Pt(7.5)),
+        ("Audit file e commesse", report.file_audit, Pt(7.5)),
         ("Gruppi da riesaminare", _review_group_table_rows(report), Pt(7.5)),
         ("Anomalie isolate", report.isolated_records, Pt(7.5)),
         ("Anomalie critiche (Sicurezza)", report.critical_records, Pt(7.5)),
@@ -864,15 +911,16 @@ def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -
                 ]
             else:
                 cols = [
-                    ("ID_GRUPPO", "ID_GRUPPO", 11 * mm, center_style),
-                    ("CONCETTO PRINCIPALE DEL GRUPPO", "CONCETTO PRINCIPALE DEL GRUPPO", 88 * mm, cell_style),
-                    ("NUMERO DI OCCORRENZE", "NUMERO DI OCCORRENZE", 16 * mm, center_style),
-                    ("FILE COINVOLTI", "FILE COINVOLTI", 15 * mm, center_style),
-                    ("INCIDENZA FILE (%)", "INCIDENZA FILE (%)", 18 * mm, center_style),
+                    ("ID_GRUPPO", "ID", 10 * mm, center_style),
+                    ("CONCETTO PRINCIPALE DEL GRUPPO", "CONCETTO PRINCIPALE DEL GRUPPO", 74 * mm, cell_style),
+                    ("NUMERO DI OCCORRENZE", "OCC.", 13 * mm, center_style),
+                    ("FILE COINVOLTI", "FILE", 13 * mm, center_style),
+                    ("COMMESSE COINVOLTE", "COMM.", 14 * mm, center_style),
+                    ("INCIDENZA COMMESSE (%)", "INC. COMM. (%)", 18 * mm, center_style),
                     ("DATA PIU RECENTE", "DATA PIU RECENTE", 21 * mm, center_style),
-                    ("RESPONSABILE", "RESPONSABILE", 48 * mm, cell_style),
+                    ("RESPONSABILE", "RESPONSABILE", 42 * mm, cell_style),
                     ("CATEGORIA PROPOSTA", "CATEGORIA PROPOSTA", 42 * mm, cell_style),
-                    ("CODICI_TECNICI", "CODICI_TECNICI", 18 * mm, center_style),
+                    ("CODICI_TECNICI", "CODICI_TECNICI", 30 * mm, center_style),
                 ]
             active_cols = [c for c in cols if c[0] in report.summary[0]]
             if not active_cols:
@@ -928,6 +976,34 @@ def _export_pdf(report: AnalysisReport, path: str, *, essential: bool = False) -
         story.append(sec_tbl)
 
     if not essential:
+        _append_pdf_section(
+            "Commesse esaminate",
+            report.order_summary,
+            [
+                ("COMMESSA", "Commessa", 36 * mm, cell_style),
+                ("STATO_COMMESSA", "Stato", 38 * mm, center_style),
+                ("FILE_ASSOCIATI", "File", 16 * mm, center_style),
+                ("CONFIGURAZIONE_MACCHINA", "Configurazione", 45 * mm, cell_style),
+                ("ANOMALIE_TOTALI", "Anomalie", 20 * mm, center_style),
+                ("GRUPPI_DISTINTI", "Gruppi", 18 * mm, center_style),
+                ("RECIDIVE_SU_COMMESSA", "Recidive", 20 * mm, center_style),
+                ("ELENCO_FILE", "File associati", 84 * mm, cell_style),
+            ],
+        )
+        _append_pdf_section(
+            "Audit file e commesse",
+            report.file_audit,
+            [
+                ("FILE", "File", 52 * mm, cell_style),
+                ("STATO", "Stato", 42 * mm, cell_style),
+                ("COMMESSA", "Commessa", 34 * mm, cell_style),
+                ("REVISIONE", "Rev.", 18 * mm, center_style),
+                ("CONFIGURAZIONE_MACCHINA", "Configurazione", 38 * mm, cell_style),
+                ("ANOMALIE_INCLUSE", "Incl.", 15 * mm, center_style),
+                ("ANOMALIE_ESCLUSE", "Escl.", 15 * mm, center_style),
+                ("NOTE", "Note", 63 * mm, cell_style),
+            ],
+        )
         _append_pdf_section(
             "Gruppi da riesaminare",
             _review_group_table_rows(report),

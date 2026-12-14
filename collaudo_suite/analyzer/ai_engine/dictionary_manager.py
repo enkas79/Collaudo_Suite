@@ -36,6 +36,8 @@ _CONTEXT_KEYWORDS: dict[str, tuple[str, ...]] = {
     "Protezione elettrica": ("terra", "pe", "equipot", "isolam", "differenz"),
     "Organi in movimento": ("pericol", "nastr", "giall", "ner", "sicurezz", "ripar"),
     "Stesso oggetto e procedura": ("tarat", "calibr", "azzeram", "laser", "asse", "tastat"),
+    "Trasmissione e guide": ("riduttor", "guid", "pattin", "cremaglier", "pignone", "gioco"),
+    "Attuatori ed elettrovalvole": ("elettrovalvol", "cilindr", "pneumat", "idraulic", "finecorsa"),
 }
 
 _PROTECTED_TERMS = (
@@ -254,18 +256,56 @@ class BretonDictionaryManager:
         }
 
     def check_technical_conflict(self, text_a: str, text_b: str) -> str | None:
-        """Verifica vincoli tecnici espliciti (es. ON/OFF, porte aperte/chiuse, compatibilità base)."""
-        if not compatible(text_a, text_b):
-            return "Incompatibilità tecnica rilevata dalle regole (negazione, valore numerico, codice o documento)."
+        """Verifica vincoli tecnici espliciti (assi, fluidi, stati opposti, negazioni, codici, licenze)."""
+        from ..semantic import _extract_explicit_axes, _extract_fluids
+
         la = self.csv_dict.clean(text_a)
         lb = self.csv_dict.clean(text_b)
 
-        # Contrasti di stato espliciti dalle Istruzioni Breton
+        axes_a = _extract_explicit_axes(la)
+        axes_b = _extract_explicit_axes(lb)
+        if axes_a and axes_b and axes_a != axes_b:
+            return (
+                f"Assi macchina differenti ({', '.join(sorted(a.upper() for a in axes_a))} "
+                f"vs {', '.join(sorted(b.upper() for b in axes_b))})"
+            )
+
+        fluids_a = _extract_fluids(la)
+        fluids_b = _extract_fluids(lb)
+        if fluids_a and fluids_b and fluids_a.isdisjoint(fluids_b):
+            return f"Fluidi/impianti differenti ({', '.join(sorted(fluids_a))} vs {', '.join(sorted(fluids_b))})"
+
+        # Contrasti di stato espliciti dalle Istruzioni Breton e regole dominio §11
         state_pairs = (
             (r"\bporte?\s+apert[ae]\b", r"\bporte?\s+chius[ae]\b", "Stato porte opposto (aperte vs chiuse)"),
             (r"\b(?:accesso|stato)?\s*\bon\b", r"\b(?:accesso|stato)?\s*\boff\b", "Stato ON vs OFF opposto"),
             (r"\bapert[oa]\b", r"\bchius[oa]\b", "Stato aperto vs chiuso opposto"),
-            (r"\bsinistr[oa]\b", r"\bdestr[oa]\b", "Lato sinistro vs destro opposto"),
+            (r"\bsinistr[oa]\b|\bsx\b", r"\bdestr[oa]\b|\bdx\b", "Lato sinistro vs destro opposto"),
+            (
+                r"\b(?:alt[oaie]|superiore|superiori|sopra)\b",
+                r"\b(?:bass[oaie]|inferiore|inferiori|sotto)\b",
+                "Posizione/soglia opposta (alto vs basso)",
+            ),
+            (
+                r"\b(?:eccessiv[oaie]|tropp[oa]\s+alt[oa]|sovrapressione)\b",
+                r"\b(?:insufficient[ei]|assenza\s+di|mancanza\s+di|senza\s+gioc[oa]|sottopressione)\b",
+                "Livello/gioco/pressione opposto (eccesso vs assenza)",
+            ),
+            (
+                r"\b(?:non\s+si\s+avvia|non\s+parte|mancato\s+avvio)\b",
+                r"\b(?:non\s+si\s+arresta|non\s+si\s+ferma|mancato\s+arresto)\b",
+                "Stato funzionale opposto (avvio vs arresto)",
+            ),
+            (
+                r"\b(?:non\s+sale|salita)\b",
+                r"\b(?:non\s+scende|discesa|cade)\b",
+                "Direzione movimento opposta (salita vs discesa)",
+            ),
+            (
+                r"\b(?:mancato\s+intervento|non\s+interviene)\b",
+                r"\b(?:intervento\s+intempestivo|falso\s+intervento)\b",
+                "Comportamento protezione opposto (mancato vs intempestivo)",
+            ),
             (
                 r"\bmancan(?:o|te|ti|za)\b|\bnon\s+ordinat[aei]\b",
                 r"\bda\s+registrare\b|\bda\s+completare\b|\bregistrazione\b",
@@ -277,4 +317,7 @@ class BretonDictionaryManager:
             b1, b2 = bool(re.search(rx_pos, lb)), bool(re.search(rx_neg, lb))
             if (a1 and b2 and not a2 and not b1) or (a2 and b1 and not a1 and not b2):
                 return reason
+
+        if not compatible(text_a, text_b):
+            return "Incompatibilità tecnica rilevata dalle regole (negazione, valore numerico, codice o documento)."
         return None
