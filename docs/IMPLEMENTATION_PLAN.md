@@ -124,3 +124,37 @@ Obiettivo: consolidamento statistico, semantico, cache AI, prestazioni/RAM e ben
 5. `[x]` Esecuzione benchmark CLI reale `tools/benchmark_ai.py --dataset independent` (risultati registrati in `docs/TEST_REPORT.md`).
 6. `[x]` Aggiornamento `docs/AUDIT_TECNICO.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/TEST_REPORT.md`.
 
+---
+
+# Piano di Implementazione — Fase 3 (v2.5.0)
+
+Obiettivo: consolidamento e strutturazione della generazione controlli, integrazione procedure tecniche Breton e campionamento MAP basato sul rischio (`§15–§17`) su branch `feat/phase3-checklist-v250`, preservando al 100% i contratti GUI, `control_exchange` e la retrocompatibilità `.rcl.json`.
+
+### Incremento 11 — Generazione intelligente dei controlli strutturati (§15) — *Priorità Alta* `[COMPLETATO — v2.5.0]`
+- **Moduli**: `collaudo_suite/checklist/structured_controls.py`, `collaudo_suite/control_exchange.py`, `collaudo_suite/analyzer/app.py`, `collaudo_suite/checklist/dialogs.py`, `collaudo_suite/checklist/app.py`.
+- **Modifiche**:
+  - Dataclass `StructuredControl` completa di ID controllo, titolo, macchina/configurazione, componente, anomalia di origine, modello 5W+1H (`WHAT`, `WHY`, `WHO`, `WHEN`, `WHERE`, `HOW`), condizioni di prova, strumentazione, unità di misura, criteri di accettazione, tolleranza, evidenza richiesta, procedura di riferimento + revisione, ticket MAP, frequenza, criticità, stato di validazione e origine dato.
+  - Guardrail sicurezza: nessuna istruzione operativa pericolosa generata da descrizioni di anomalia; assenza di fonti tecniche approvate esplicitata con `"Dato tecnico non disponibile – Richiesta validazione dell'operatore"`.
+  - Roundtrip completo di `structured` in `export_controls_xlsx`/`_import_xlsx` (`Dettaglio_Strutturato`), JSON exchange, `.rcl.json` e finestra ispezione/validazione `StructuredControlDialog`.
+
+### Incremento 12 — Libreria procedure tecniche Breton multi-formato (§16) — *Priorità Alta* `[COMPLETATO — v2.5.0]`
+- **Moduli**: `collaudo_suite/checklist/procedures.py`, `collaudo_suite/checklist/dialogs.py`, `collaudo_suite/checklist/app.py`.
+- **Modifiche**:
+  - Parser locale multi-formato per **DOCX** (`python-docx`), **PDF** (`PySide6.QtPdf.QPdfDocument` + fallback pure-Python `zlib`), **TXT**, **Markdown** e **HTML** (`html.parser`), senza nuove dipendenze esterne.
+  - Indice locale `TechnicalProcedureLibrary` con filtri per `machine_family`, `machine_model`, `configuration`, `component`, `test_phase`, `control_type`.
+  - Risoluzione vincolata alle sole procedure `approved=True`, citazione automatica documento + revisione + sezione, rilevamento conflitti tra procedure approvate senza scelta arbitraria e separazione dei controlli `AI_GENERATED` da `APPROVED_PROCEDURE` e `OPERATOR_VALIDATED`.
+
+### Incremento 13 — Campionamento MAP basato sul rischio e audit (§17) — *Priorità Alta* `[COMPLETATO — v2.5.0]`
+- **Moduli**: `collaudo_suite/checklist/sampling.py`, `collaudo_suite/checklist/core.py`, `collaudo_suite/checklist/dialogs.py`, `collaudo_suite/checklist/app.py`.
+- **Modifiche**:
+  - Conservazione della modalità `"random"` e introduzione della modalità configurabile `"risk_mixed"` (`RiskSamplingConfig`, `SamplingConfigDialog`) che combina controlli di sicurezza obbligatori non campionabili (`"SICUREZZA"`), controlli critici da regole deterministiche (con blocco assoluto di gravità basate sul solo LLM), controlli ricorrenti, recenti e casuali.
+  - Loader arricchito `load_enriched_map_pool()` in worker `QThread` con rilevazione stato, data, codice commerciale, occorrenze e hash dataset.
+  - Esportazione `export_pdf(..., sampling_audit=...)` in `checklist/core.py` con sezione audit tracciabile (seed, versione dataset, filtri applicati, composizione popolazione) e aggiornamento scheda riepilogo `ChecklistWindow`.
+
+### Verifica finale Fase 3 (`v2.5.0`)
+1. `[x]` Aggiornamento `version.txt` a `2.5.0`.
+2. `[x]` Aggiunta suite dedicata `tests/test_phase3_checklist.py` (10 test completi §15–§17, GUI e `control_exchange`).
+3. `[x]` Esecuzione finale `ruff check collaudo_suite tests tools`: **All checks passed!** (0 errori).
+4. `[x]` Esecuzione finale `pytest -v`: **125 passed** (0 fallimenti).
+5. `[x]` Aggiornamento `docs/AUDIT_TECNICO.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/TEST_REPORT.md`.
+

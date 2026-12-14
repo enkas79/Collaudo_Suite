@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -55,9 +57,24 @@ from .core import (
     build_ticket_url,
     export_pdf,
     get_default_map_xlsx_path,
-    load_map_items_for_filter,
-    sample_items_from_pool,
     ticket_desc_sort_key,
+)
+from .dialogs import ProcedureLibraryDialog, SamplingConfigDialog, StructuredControlDialog
+from .procedures import TechnicalProcedureLibrary
+from .sampling import (
+    SAMPLING_MODE_RANDOM,
+    SAMPLING_MODE_RISK_MIXED,
+    MapPoolCandidate,
+    MapPopulationStats,
+    RiskSamplingConfig,
+    SamplingAudit,
+    load_enriched_map_pool,
+    select_checklist_controls,
+)
+from .structured_controls import (
+    ORIGIN_AI_GENERATED,
+    StructuredControl,
+    build_structured_control,
 )
 
 APP_NAME = "Collaudo Suite - Checklist"
@@ -72,9 +89,15 @@ COL_PASS = 4
 COL_NOPASS = 5
 COL_NOTE = 6
 
+_SECTION_TITLES = {
+    "CONTROLLI OBBLIGATORI DI SICUREZZA",
+    "SEGNALAZIONI MAP",
+    "CONTROLLI IMPORTATI DA ANALYZER",
+}
+
 
 class MapLoadWorker(QObject):
-    """Carica e filtra il file MAP senza bloccare il thread della GUI."""
+    """Carica e filtra il file MAP con metadati di rischio senza bloccare il thread GUI."""
 
     finished = Signal(object)
     failed = Signal(str)
@@ -88,13 +111,13 @@ class MapLoadWorker(QObject):
 
     def run(self) -> None:
         try:
-            items = load_map_items_for_filter(
+            candidates, stats = load_enriched_map_pool(
                 self.path,
                 self.filter_text,
                 reference_date=self.reference_date,
                 months_back=self.months_back,
             )
-            self.finished.emit(items)
+            self.finished.emit((candidates, stats))
         except Exception as exc:
             self.failed.emit(str(exc))
 
@@ -105,11 +128,21 @@ class PdfExportWorker(QObject):
     finished = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, records: list[ChecklistRecord], output_path: Path, header_info: dict[str, str]) -> None:
+    def __init__(
+        self,
+        records: list[ChecklistRecord],
+        output_path: Path,
+        header_info: dict[str, str],
+        *,
+        sampling_audit: dict[str, Any] | None = None,
+        seed: int | None = None,
+    ) -> None:
         super().__init__()
         self.records = records
         self.output_path = output_path
         self.header_info = header_info
+        self.sampling_audit = sampling_audit
+        self.seed = seed
 
     def run(self) -> None:
         try:
@@ -118,7 +151,8 @@ class PdfExportWorker(QObject):
                 self.output_path,
                 source_random="",
                 header_info=self.header_info,
-                seed=None,
+                seed=self.seed,
+                sampling_audit=self.sampling_audit,
             )
             self.finished.emit(str(path))
         except Exception as exc:
@@ -149,11 +183,16 @@ class ChecklistWindow(QMainWindow):
         self.resize(1280, 780)
         self.settings = QSettings(ORG_NAME, APP_NAME)
         self.map_pool: list[ChecklistItem] = []
+        self._map_candidates: list[MapPoolCandidate] = []
+        self._map_population_stats: MapPopulationStats | None = None
         self.external_items: list[ChecklistItem] = []
         self.current_items: list[ChecklistItem] = []
         self.table_row_to_item_index: list[int | None] = []
         self.current_project_path: Path | None = None
         self.last_autosave_path: Path | None = None
+        self.procedure_library = TechnicalProcedureLibrary()
+        self.sampling_config = RiskSamplingConfig()
+        self.last_sampling_audit: SamplingAudit | None = None
         self._dirty = False
         self._map_load_thread: QThread | None = None
         self._map_load_worker: MapLoadWorker | None = None
@@ -242,10 +281,23 @@ class ChecklistWindow(QMainWindow):
         self.map_count_spin.setValue(3)
         self.map_count_spin.setMinimumHeight(28)
         self.map_count_spin.setMinimumWidth(72)
-        map_count_row.addWidget(QLabel("Segnalazioni MAP random:"))
+        map_count_row.addWidget(QLabel("Segnalazioni MAP:"))
         map_count_row.addWidget(self.map_count_spin)
         map_count_row.addStretch(1)
         map_layout.addLayout(map_count_row)
+
+        mode_row = QHBoxLayout()
+        self.sampling_mode_combo = QComboBox()
+        self.sampling_mode_combo.addItem("Casuale classica", SAMPLING_MODE_RANDOM)
+        self.sampling_mode_combo.addItem("Mista basata sul rischio (§17)", SAMPLING_MODE_RISK_MIXED)
+        self.sampling_mode_combo.currentIndexChanged.connect(self._on_sampling_mode_changed)
+        self.btn_sampling_config = QPushButton("Criteri & Seed...")
+        self.btn_sampling_config.setToolTip("Configura quote critiche/ricorrenti/recenti/casuali e seed audit.")
+        self.btn_sampling_config.clicked.connect(self._open_sampling_config_dialog)
+        mode_row.addWidget(self.sampling_mode_combo, 1)
+        mode_row.addWidget(self.btn_sampling_config)
+        map_layout.addWidget(QLabel("Modalità campionamento MAP:"))
+        map_layout.addLayout(mode_row)
 
         self.map_filter_combo = QComboBox()
         self.map_filter_combo.setEditable(True)
@@ -283,11 +335,16 @@ class ChecklistWindow(QMainWindow):
         self.preview_btn.setObjectName("checklistPrimaryButton")
         self.preview_btn.clicked.connect(self.refresh_preview)
         map_layout.addWidget(self.preview_btn)
+
+        self.sampling_audit_label = QLabel("Modalità campionamento: Casuale classica")
+        self.sampling_audit_label.setWordWrap(True)
+        map_layout.addWidget(self.sampling_audit_label)
+
         map_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.map_box = map_box
         left_layout.addWidget(map_box)
 
-        analyzer_box = QGroupBox("Controlli Analyzer")
+        analyzer_box = QGroupBox("Controlli Analyzer e Procedure")
         analyzer_layout = QVBoxLayout(analyzer_box)
         self.external_count_label = QLabel("Nessun controllo importato.")
         self.external_count_label.setWordWrap(True)
@@ -301,10 +358,21 @@ class ChecklistWindow(QMainWindow):
         analyzer_buttons.addWidget(import_analyzer_btn, 1)
         analyzer_buttons.addWidget(clear_analyzer_btn)
         analyzer_layout.addLayout(analyzer_buttons)
+
+        tech_buttons = QHBoxLayout()
+        self.btn_procedures = QPushButton("Procedure tecniche...")
+        self.btn_procedures.setToolTip("Gestisci e consulta le procedure tecniche Breton approvate (DOCX, PDF, TXT, MD, HTML).")
+        self.btn_procedures.clicked.connect(self._open_procedure_library_dialog)
+        self.btn_control_detail = QPushButton("Dettaglio 5W+1H / Valida...")
+        self.btn_control_detail.setToolTip("Ispeziona 5W+1H, tolleranze, procedure e valida il controllo selezionato.")
+        self.btn_control_detail.clicked.connect(self._inspect_selected_control)
+        tech_buttons.addWidget(self.btn_procedures, 1)
+        tech_buttons.addWidget(self.btn_control_detail, 1)
+        analyzer_layout.addLayout(tech_buttons)
+
         analyzer_box.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.analyzer_box = analyzer_box
         left_layout.addWidget(analyzer_box)
-
 
         left_layout.addStretch(1)
 
@@ -336,6 +404,7 @@ class ChecklistWindow(QMainWindow):
         header.setStretchLastSection(True)
         self.table.itemChanged.connect(self._on_table_item_changed)
         self.table.cellClicked.connect(self._on_table_cell_clicked)
+        self.table.cellDoubleClicked.connect(self._on_table_cell_double_clicked)
         right_layout.addWidget(self.table, 1)
 
         left_scroll = QScrollArea()
@@ -426,6 +495,51 @@ class ChecklistWindow(QMainWindow):
             thread.wait(2000)
             thread.deleteLater()
 
+    def _apply_sampling_config(self, cfg: RiskSamplingConfig) -> None:
+        self.sampling_config = RiskSamplingConfig(
+            mode=cfg.mode if cfg.mode in {SAMPLING_MODE_RANDOM, SAMPLING_MODE_RISK_MIXED} else SAMPLING_MODE_RANDOM,
+            total_target_count=self.map_count_spin.value(),
+            critical_quota=max(0, int(cfg.critical_quota)),
+            recurrent_quota=max(0, int(cfg.recurrent_quota)),
+            recent_quota=max(0, int(cfg.recent_quota)),
+            random_quota=max(0, int(cfg.random_quota)),
+            recent_days=max(1, int(cfg.recent_days)),
+            random_seed=int(cfg.random_seed) if cfg.random_seed else None,
+            include_mandatory_safety=bool(cfg.include_mandatory_safety),
+        )
+        self.sampling_mode_combo.blockSignals(True)
+        try:
+            idx = self.sampling_mode_combo.findData(self.sampling_config.mode)
+            self.sampling_mode_combo.setCurrentIndex(max(0, idx))
+        finally:
+            self.sampling_mode_combo.blockSignals(False)
+        if self.last_sampling_audit is None:
+            mode_label = (
+                "Mista basata sul rischio (§17)"
+                if self.sampling_config.mode == SAMPLING_MODE_RISK_MIXED
+                else "Casuale classica"
+            )
+            self.sampling_audit_label.setText(f"Modalità campionamento: {mode_label}")
+
+    def _on_sampling_mode_changed(self) -> None:
+        self.sampling_config.mode = str(self.sampling_mode_combo.currentData() or SAMPLING_MODE_RANDOM)
+        self._save_settings()
+        if self.last_sampling_audit is None:
+            self._apply_sampling_config(self.sampling_config)
+
+    def _open_sampling_config_dialog(self) -> None:
+        self.sampling_config.mode = str(self.sampling_mode_combo.currentData() or SAMPLING_MODE_RANDOM)
+        self.sampling_config.total_target_count = self.map_count_spin.value()
+        dlg = SamplingConfigDialog(self.sampling_config, self)
+        if dlg.exec():
+            self._apply_sampling_config(dlg.result_config)
+            self._save_settings()
+
+    def _open_procedure_library_dialog(self) -> None:
+        dlg = ProcedureLibraryDialog(self.procedure_library.path, self)
+        dlg.exec()
+        self.procedure_library.load()
+
     def _load_settings(self) -> None:
         # Mantiene solo le preferenze di estrazione.
         # L'intestazione deve essere sempre pulita a ogni nuovo avvio.
@@ -435,6 +549,26 @@ class ChecklistWindow(QMainWindow):
         period_index = self.map_period_combo.findData(saved_period)
         self.map_period_combo.setCurrentIndex(period_index if period_index >= 0 else self.map_period_combo.findData(12))
         self.map_file_edit.setText(str(self.settings.value("map_file_path", "")))
+        raw_sampling = str(self.settings.value("map_sampling_config", "") or "").strip()
+        if raw_sampling:
+            try:
+                parsed = json.loads(raw_sampling)
+                if isinstance(parsed, dict):
+                    self._apply_sampling_config(
+                        RiskSamplingConfig(
+                            mode=str(parsed.get("mode", SAMPLING_MODE_RANDOM)),
+                            total_target_count=self.map_count_spin.value(),
+                            critical_quota=self._safe_int(parsed.get("critical_quota", 1), 1),
+                            recurrent_quota=self._safe_int(parsed.get("recurrent_quota", 1), 1),
+                            recent_quota=self._safe_int(parsed.get("recent_quota", 1), 1),
+                            random_quota=self._safe_int(parsed.get("random_quota", 1), 1),
+                            recent_days=self._safe_int(parsed.get("recent_days", 30), 30),
+                            random_seed=parsed.get("random_seed"),
+                            include_mandatory_safety=bool(parsed.get("include_mandatory_safety", True)),
+                        )
+                    )
+            except Exception:
+                self._apply_sampling_config(RiskSamplingConfig())
         configured_map_path = Path(self.map_file_edit.text().strip()) if self.map_file_edit.text().strip() else get_default_map_xlsx_path()
         self._refresh_map_filter_options(configured_map_path, async_load=True)
         # Rimuove eventuali chiavi di configurazione obsolete da QSettings.
@@ -451,7 +585,9 @@ class ChecklistWindow(QMainWindow):
         self.settings.setValue("map_filter", self.map_filter_combo.currentText().strip() or "Tutti")
         self.settings.setValue("map_period_months", self._selected_map_period_months())
         self.settings.setValue("map_file_path", self.map_file_edit.text().strip())
-
+        self.sampling_config.mode = str(self.sampling_mode_combo.currentData() or SAMPLING_MODE_RANDOM)
+        self.sampling_config.total_target_count = self.map_count_spin.value()
+        self.settings.setValue("map_sampling_config", json.dumps(asdict(self.sampling_config), ensure_ascii=False))
 
     def set_today(self) -> None:
         self.date_edit.setDate(QDate.currentDate())
@@ -541,6 +677,20 @@ class ChecklistWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, "Errore importazione", str(exc))
 
+    @staticmethod
+    def _item_from_record(record: ChecklistRecord) -> ChecklistItem:
+        return ChecklistItem(
+            text=record.text,
+            source=record.source,
+            kind=record.kind,
+            ticket_number=record.ticket_number,
+            ticket_url=record.ticket_url,
+            structured=record.structured,
+            risk_bucket=record.risk_bucket,
+            validation_status=record.validation_status,
+            origin_kind=record.origin_kind,
+        )
+
     def add_external_controls(self, controls: list[ExternalControl], *, replace: bool = False) -> int:
         existing = [] if replace else list(self.external_items)
         seen = {self._control_key(item.text) for item in existing}
@@ -550,6 +700,17 @@ class ChecklistWindow(QMainWindow):
             key = self._control_key(text)
             if not text or not key or key in seen:
                 continue
+            structured_dict = dict(control.structured) if isinstance(control.structured, dict) and control.structured else {}
+            if not structured_dict:
+                built = build_structured_control(
+                    origin_anomaly=str(control.original or text),
+                    title=text,
+                    machine_config=str(control.machine or ""),
+                    occurrences=max(1, int(control.occurrences or 1)),
+                    tickets=[control.ticket] if str(control.ticket).strip() else (),
+                    procedure_library=self.procedure_library if self.procedure_library.sections else None,
+                )
+                structured_dict = built.to_dict()
             existing.append(
                 ChecklistItem(
                     text=text,
@@ -557,6 +718,10 @@ class ChecklistWindow(QMainWindow):
                     kind="ANALYZER",
                     ticket_number=str(control.ticket).strip(),
                     ticket_url="",
+                    structured=structured_dict,
+                    risk_bucket="Analyzer",
+                    validation_status=str(structured_dict.get("validation_status", "") or ""),
+                    origin_kind=str(structured_dict.get("origin_kind", ORIGIN_AI_GENERATED) or ORIGIN_AI_GENERATED),
                 )
             )
             seen.add(key)
@@ -570,7 +735,17 @@ class ChecklistWindow(QMainWindow):
             previous = self._collect_records()
             records = [record for record in previous if record.kind != "ANALYZER"]
             analyzer_records = [
-                ChecklistRecord(item.text, item.source, item.kind, ticket_number=item.ticket_number, ticket_url=item.ticket_url)
+                ChecklistRecord(
+                    item.text,
+                    item.source,
+                    item.kind,
+                    ticket_number=item.ticket_number,
+                    ticket_url=item.ticket_url,
+                    structured=item.structured,
+                    risk_bucket=item.risk_bucket,
+                    validation_status=item.validation_status,
+                    origin_kind=item.origin_kind,
+                )
                 for item in self.external_items
             ]
             analyzer_records = self._records_with_saved_state(analyzer_records, previous)
@@ -616,9 +791,18 @@ class ChecklistWindow(QMainWindow):
         self._map_load_worker = worker
         thread.start()
 
-    def _on_map_load_finished(self, items: object) -> None:
+    def _on_map_load_finished(self, result: object) -> None:
         self.preview_btn.setEnabled(True)
-        self.refresh_preview(_loaded_map_pool=list(items))
+        if isinstance(result, tuple) and len(result) == 2:
+            candidates, stats = result
+            self._map_candidates = list(candidates)
+            self._map_population_stats = stats if isinstance(stats, MapPopulationStats) else None
+            self.refresh_preview(_loaded_map_pool=[c.item for c in self._map_candidates])
+            return
+        items = list(result) if isinstance(result, (list, tuple)) else []
+        self._map_candidates = [MapPoolCandidate(item=i) for i in items]
+        self._map_population_stats = MapPopulationStats(eligible_pool_size=len(items))
+        self.refresh_preview(_loaded_map_pool=items)
 
     def _on_map_load_failed(self, message: str) -> None:
         self.preview_btn.setEnabled(True)
@@ -638,68 +822,95 @@ class ChecklistWindow(QMainWindow):
             warnings: list[str] = []
 
             map_filter = self._selected_map_filter()
+            mode = str(self.sampling_mode_combo.currentData() or SAMPLING_MODE_RANDOM)
+            self.sampling_config.mode = mode
+            self.sampling_config.total_target_count = self.map_count_spin.value()
+
             self.map_pool = []
             map_items: list[ChecklistItem] = []
-            if self.map_count_spin.value() > 0:
-                if _loaded_map_pool is None:
-                    map_path = self._selected_map_path()
-                    if map_path.exists():
-                        self._start_map_load(map_path, map_filter)
-                        return
+            safety_items: list[ChecklistItem] = []
 
+            need_map_file = self.map_count_spin.value() > 0 or mode == SAMPLING_MODE_RISK_MIXED
+            if need_map_file:
                 map_path = self._selected_map_path()
-                if not map_path.exists():
-                    warnings.append(
-                        "Il file MAP interno non è presente. La lista è stata creata senza controlli MAP; "
-                        "seleziona un file MAP esterno con Sfoglia per abilitarne l'estrazione."
-                    )
-                else:
-                    self.map_pool = list(_loaded_map_pool or [])
-                if self.map_pool:
-                    map_items, map_warnings = sample_items_from_pool(
-                        self.map_pool,
-                        self.map_count_spin.value(),
-                        kind="MAP",
-                        seed=None,
-                        label="segnalazioni MAP",
-                    )
-                    warnings.extend(map_warnings)
+                if _loaded_map_pool is None and map_path.exists():
+                    self._start_map_load(map_path, map_filter)
+                    return
 
-            used_keys = {self._control_key(item.text) for item in map_items}
+                if not map_path.exists():
+                    self._map_candidates = []
+                    self._map_population_stats = None
+                    if self.map_count_spin.value() > 0:
+                        warnings.append(
+                            "Il file MAP interno non è presente. La lista è stata creata senza controlli MAP; "
+                            "seleziona un file MAP esterno con Sfoglia per abilitarne l'estrazione."
+                        )
+                else:
+                    pool_items = list(_loaded_map_pool or [])
+                    self.map_pool = pool_items
+                    if not self._map_candidates and pool_items:
+                        self._map_candidates = [MapPoolCandidate(item=i) for i in pool_items]
+
+            self.procedure_library.load()
+            filters_meta = {
+                "commercial_code": map_filter or "Tutti",
+                "period": self._map_period_description(),
+            }
+            if self._map_candidates or mode == SAMPLING_MODE_RISK_MIXED:
+                safety_items, map_items, audit = select_checklist_controls(
+                    self._map_candidates,
+                    self.sampling_config,
+                    population_stats=self._map_population_stats,
+                    filters_meta=filters_meta,
+                    reference_date=self._collaudo_reference_date(),
+                    machine_config=map_filter or self.order_number_edit.text().strip(),
+                    external_controls=self.external_items,
+                    procedure_library=self.procedure_library if self.procedure_library.sections else None,
+                )
+                warnings.extend(audit.warnings)
+                self.last_sampling_audit = audit
+                self.sampling_audit_label.setText(audit.summary_line())
+            else:
+                self.last_sampling_audit = None
+                self.sampling_audit_label.setText("Modalità campionamento: Casuale classica")
+
+            used_keys = {self._control_key(item.text) for item in (safety_items + map_items)}
             external_items = [item for item in self.external_items if self._control_key(item.text) not in used_keys]
             old_records = self._collect_records() if self.current_items else []
+            safety_records = self._records_with_saved_state(safety_items, old_records)
             map_records = self._records_with_saved_state(map_items, old_records)
             analyzer_records = self._records_with_saved_state(external_items, old_records)
-            all_records = map_records + analyzer_records
+            all_records = safety_records + map_records + analyzer_records
             self.current_project_path = None
             if self.current_items:
-                self._replace_table_section("MAP", map_records, analyzer_records)
-                self._replace_table_section("ANALYZER", analyzer_records, map_records)
+                self._replace_table_section("SICUREZZA", safety_records, map_records + analyzer_records)
+                self._replace_table_section("MAP", map_records, safety_records + analyzer_records)
+                self._replace_table_section("ANALYZER", analyzer_records, safety_records + map_records)
             else:
                 self._apply_records_to_table(all_records)
             self._set_dirty(bool(all_records))
 
+            safety_count = sum(1 for item in self.current_items if item.kind == "SICUREZZA")
             map_count = sum(1 for item in self.current_items if item.kind == "MAP")
             analyzer_count = sum(1 for item in self.current_items if item.kind == "ANALYZER")
+            safety_part = f"{safety_count} Sicurezza obbligatori + " if safety_count else ""
             msg = (
-                f"Anteprima: {map_count} segnalazioni MAP random + "
+                f"Anteprima: {safety_part}{map_count} segnalazioni MAP + "
                 f"{analyzer_count} controlli Analyzer = {len(self.current_items)} controlli totali. "
                 f"Pool MAP Commercial code '{map_filter or 'Tutti'}': {len(self.map_pool)}. "
-                f"Periodo: {self._map_period_description()}. "
-                "Fonte MAP: file riepilogativo. "
-                "Estrazione casuale a ogni aggiornamento."
+                f"Periodo: {self._map_period_description()}."
             )
+            if self.last_sampling_audit is not None:
+                msg += f"  Seed: {self.last_sampling_audit.seed}."
             if warnings:
                 msg += "  Avvisi: " + " | ".join(warnings)
 
-            autosave_error = ""
             try:
                 autosave_path = self._autosave_work()
                 if autosave_path:
                     msg += f"  Autosalvataggio: {autosave_path.name}."
             except Exception as exc:
-                autosave_error = str(exc)
-                msg += f"  Avviso autosalvataggio: {autosave_error}"
+                msg += f"  Avviso autosalvataggio: {exc}"
             self.summary_label.setText(msg)
         except Exception as exc:
             QMessageBox.critical(self, "Errore", str(exc))
@@ -734,6 +945,8 @@ class ChecklistWindow(QMainWindow):
         return item
 
     def _row_background_for_kind(self, kind: str) -> QColor:
+        if kind == "SICUREZZA":
+            return QColor("#fef2f2")
         if kind == "MAP":
             return QColor("#fff8ed")
         if kind == "ANALYZER":
@@ -762,7 +975,7 @@ class ChecklistWindow(QMainWindow):
         )
 
     def _records_with_saved_state(
-        self, items: list[ChecklistItem], previous: list[ChecklistRecord]
+        self, items: Sequence[ChecklistItem | ChecklistRecord], previous: list[ChecklistRecord]
     ) -> list[ChecklistRecord]:
         previous_by_key = {self._record_key(record): record for record in previous}
         records: list[ChecklistRecord] = []
@@ -773,16 +986,21 @@ class ChecklistWindow(QMainWindow):
                     item.text,
                     item.source,
                     item.kind,
-                    result=saved.result if saved else "",
-                    note=saved.note if saved else "",
+                    result=saved.result if saved else getattr(item, "result", ""),
+                    note=saved.note if saved else getattr(item, "note", ""),
                     ticket_number=item.ticket_number,
                     ticket_url=item.ticket_url,
+                    structured=item.structured if item.structured else (saved.structured if saved else None),
+                    risk_bucket=item.risk_bucket or (saved.risk_bucket if saved else ""),
+                    validation_status=item.validation_status or (saved.validation_status if saved else ""),
+                    origin_kind=item.origin_kind or (saved.origin_kind if saved else ""),
                 )
             )
         return records
 
     def _section_title(self, kind: str) -> str:
         return {
+            "SICUREZZA": "CONTROLLI OBBLIGATORI DI SICUREZZA",
             "MAP": "SEGNALAZIONI MAP",
             "ANALYZER": "CONTROLLI IMPORTATI DA ANALYZER",
         }.get(kind, kind)
@@ -800,9 +1018,7 @@ class ChecklistWindow(QMainWindow):
         end = start + 1
         while end < self.table.rowCount():
             item = self.table.item(end, COL_N)
-            if item is not None and item.text().split(" (")[0] in {
-                "SEGNALAZIONI MAP", "CONTROLLI IMPORTATI DA ANALYZER"
-            }:
+            if item is not None and item.text().split(" (")[0] in _SECTION_TITLES:
                 break
             end += 1
         return start, end
@@ -820,7 +1036,17 @@ class ChecklistWindow(QMainWindow):
             ticket_cell.setToolTip("Clic per aprire il ticket")
             ticket_cell.setData(Qt.UserRole + 1, ticket_url)
         self.table.setItem(row, COL_TICKET, ticket_cell)
-        self.table.setItem(row, COL_TEXT, self._readonly_item(item.text))
+        text_cell = self._readonly_item(item.text)
+        tooltip_parts = []
+        if item.risk_bucket:
+            tooltip_parts.append(f"Selezione: {item.risk_bucket}")
+        if item.validation_status:
+            tooltip_parts.append(f"Stato: {item.validation_status}")
+        if item.origin_kind:
+            tooltip_parts.append(f"Origine: {item.origin_kind}")
+        if tooltip_parts:
+            text_cell.setToolTip(" | ".join(tooltip_parts) + " — Doppio clic per dettaglio 5W+1H")
+        self.table.setItem(row, COL_TEXT, text_cell)
         self.table.setItem(row, COL_PASS, self._check_item())
         self.table.setItem(row, COL_NOPASS, self._check_item())
         note_item = QTableWidgetItem(record.note if record else "")
@@ -838,9 +1064,7 @@ class ChecklistWindow(QMainWindow):
         display_number = 1
         for row in range(self.table.rowCount()):
             section = self.table.item(row, COL_N)
-            if section is not None and section.text().split(" (")[0] in {
-                "SEGNALAZIONI MAP", "CONTROLLI IMPORTATI DA ANALYZER"
-            }:
+            if section is not None and section.text().split(" (")[0] in _SECTION_TITLES:
                 self.table_row_to_item_index.append(None)
                 continue
             kind_item = self.table.item(row, COL_KIND)
@@ -864,11 +1088,8 @@ class ChecklistWindow(QMainWindow):
     ) -> None:
         """Replace only one visual section, preserving widgets in all other sections."""
         ordered_records = records
-        items = [ChecklistItem(r.text, r.source, r.kind, ticket_number=r.ticket_number, ticket_url=r.ticket_url) for r in ordered_records]
-        self.current_items = [
-            ChecklistItem(r.text, r.source, r.kind, ticket_number=r.ticket_number, ticket_url=r.ticket_url)
-            for r in (other_records + records)
-        ]
+        items = [self._item_from_record(r) for r in ordered_records]
+        self.current_items = [self._item_from_record(r) for r in (other_records + records)]
         self.table.blockSignals(True)
         try:
             section = self._section_rows(kind)
@@ -876,7 +1097,7 @@ class ChecklistWindow(QMainWindow):
                 if not items:
                     return
                 insert_at = self.table.rowCount()
-                group_order = ("MAP", "ANALYZER")
+                group_order = ("SICUREZZA", "MAP", "ANALYZER")
                 kind_position = group_order.index(kind)
                 for candidate_kind in group_order[kind_position + 1:]:
                     found = self._section_rows(candidate_kind)
@@ -916,6 +1137,7 @@ class ChecklistWindow(QMainWindow):
             self.table_row_to_item_index = []
 
             groups = [
+                ("SICUREZZA", "CONTROLLI OBBLIGATORI DI SICUREZZA"),
                 ("MAP", "SEGNALAZIONI MAP"),
                 ("ANALYZER", "CONTROLLI IMPORTATI DA ANALYZER"),
             ]
@@ -940,25 +1162,7 @@ class ChecklistWindow(QMainWindow):
                 for item_index in indices:
                     item = items[item_index]
                     self.table_row_to_item_index.append(item_index)
-                    self.table.setItem(row, COL_N, self._readonly_item(str(display_number), Qt.AlignCenter))
-                    self.table.setItem(row, COL_KIND, self._readonly_item(item.kind, Qt.AlignCenter))
-                    ticket_cell = self._readonly_item(item.ticket_number, Qt.AlignCenter)
-                    ticket_url = item.ticket_url.strip() or build_ticket_url(item.ticket_number)
-                    if ticket_url:
-                        font = ticket_cell.font()
-                        font.setUnderline(True)
-                        ticket_cell.setFont(font)
-                        ticket_cell.setForeground(QColor("#0563c1"))
-                        ticket_cell.setToolTip("Clic per aprire il ticket")
-                        ticket_cell.setData(Qt.UserRole + 1, ticket_url)
-                    self.table.setItem(row, COL_TICKET, ticket_cell)
-                    self.table.setItem(row, COL_TEXT, self._readonly_item(item.text))
-                    self.table.setItem(row, COL_PASS, self._check_item())
-                    self.table.setItem(row, COL_NOPASS, self._check_item())
-                    note_item = QTableWidgetItem("")
-                    note_item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsEditable)
-                    self.table.setItem(row, COL_NOTE, note_item)
-                    self._apply_row_background(row, item.kind)
+                    self._write_data_row(row, item, display_number, None)
                     row += 1
                     display_number += 1
         finally:
@@ -968,7 +1172,7 @@ class ChecklistWindow(QMainWindow):
         self._update_checklist_summary()
 
     def _apply_records_to_table(self, records: list[ChecklistRecord]) -> None:
-        self.current_items = [ChecklistItem(record.text, record.source, record.kind, ticket_number=record.ticket_number, ticket_url=record.ticket_url) for record in records]
+        self.current_items = [self._item_from_record(record) for record in records]
         self._populate_table(self.current_items)
         self.table.blockSignals(True)
         try:
@@ -1098,8 +1302,93 @@ class ChecklistWindow(QMainWindow):
         self._set_dirty(True)
         self._update_checklist_summary()
 
+    def _on_table_cell_double_clicked(self, row: int, column: int) -> None:
+        if column in (COL_NOTE, COL_PASS, COL_NOPASS, COL_TICKET):
+            return
+        if 0 <= row < len(self.table_row_to_item_index) and self.table_row_to_item_index[row] is not None:
+            self._inspect_control_row(row)
+
+    def _inspect_selected_control(self) -> None:
+        row = self.table.currentRow()
+        if row < 0 or row >= len(self.table_row_to_item_index) or self.table_row_to_item_index[row] is None:
+            QMessageBox.information(
+                self,
+                "Dettaglio controllo",
+                "Seleziona prima una riga controllo nella checklist.",
+            )
+            return
+        self._inspect_control_row(row)
+
+    def _inspect_control_row(self, row: int) -> None:
+        item_index = self.table_row_to_item_index[row]
+        if item_index is None or item_index >= len(self.current_items):
+            return
+        item = self.current_items[item_index]
+        self.procedure_library.load()
+        if isinstance(item.structured, dict) and item.structured:
+            ctrl = StructuredControl.from_dict(item.structured)
+        else:
+            ctrl = build_structured_control(
+                origin_anomaly=item.text,
+                machine_config=self._selected_map_filter() or self.order_number_edit.text().strip(),
+                category="Sicurezza" if item.kind == "SICUREZZA" else "",
+                tickets=[item.ticket_number] if item.ticket_number else (),
+                procedure_library=self.procedure_library if self.procedure_library.sections else None,
+            )
+
+        dlg = StructuredControlDialog(
+            ctrl,
+            default_operator=self.operator_edit.text().strip(),
+            editable=True,
+            parent=self,
+        )
+        if not dlg.exec():
+            return
+
+        updated = dlg.result_control
+        updated_dict = updated.to_dict()
+        new_text = updated.compact_text() if item.kind == "SICUREZZA" else (updated.what_check or item.text)
+        new_item = ChecklistItem(
+            text=new_text,
+            source=item.source,
+            kind=item.kind,
+            ticket_number=", ".join(updated.map_tickets) if updated.map_tickets else item.ticket_number,
+            ticket_url=item.ticket_url,
+            structured=updated_dict,
+            risk_bucket=item.risk_bucket,
+            validation_status=updated.validation_status,
+            origin_kind=updated.origin_kind,
+        )
+        self.current_items[item_index] = new_item
+        if item.kind == "ANALYZER":
+            target_key = self._control_key(item.text)
+            self.external_items = [
+                new_item if self._control_key(ext.text) == target_key else ext
+                for ext in self.external_items
+            ]
+
+        self.table.blockSignals(True)
+        try:
+            text_cell = self.table.item(row, COL_TEXT)
+            if text_cell is not None:
+                text_cell.setText(new_item.text)
+                tooltip_parts = []
+                if new_item.risk_bucket:
+                    tooltip_parts.append(f"Selezione: {new_item.risk_bucket}")
+                if new_item.validation_status:
+                    tooltip_parts.append(f"Stato: {new_item.validation_status}")
+                if new_item.origin_kind:
+                    tooltip_parts.append(f"Origine: {new_item.origin_kind}")
+                if tooltip_parts:
+                    text_cell.setToolTip(" | ".join(tooltip_parts) + " — Doppio clic per dettaglio 5W+1H")
+        finally:
+            self.table.blockSignals(False)
+        self.table.resizeRowsToContents()
+        self._set_dirty(True)
+        self._update_checklist_summary()
+
     def _update_checklist_summary(self) -> None:
-        totals = {"MAP": 0, "ANALYZER": 0}
+        totals = {"SICUREZZA": 0, "MAP": 0, "ANALYZER": 0}
         passed = failed = 0
         for row in range(self.table.rowCount()):
             kind_cell = self.table.item(row, COL_KIND)
@@ -1114,11 +1403,17 @@ class ChecklistWindow(QMainWindow):
         if not total:
             self.summary_label.setText("Nessuna anteprima generata. Completa i dati e seleziona «Estrai / Aggiorna anteprima».")
             return
-        self.summary_label.setText(
-            f"{total} controlli  ·  {totals['MAP']} MAP  ·  "
-            f"{totals['ANALYZER']} Analyzer  ·  "
-            f"{passed} Pass  ·  {failed} No pass  ·  {pending} da verificare"
-        )
+        parts = [f"{total} controlli"]
+        if totals.get("SICUREZZA", 0):
+            parts.append(f"{totals['SICUREZZA']} Sicurezza")
+        parts.extend([
+            f"{totals['MAP']} MAP",
+            f"{totals['ANALYZER']} Analyzer",
+            f"{passed} Pass",
+            f"{failed} No pass",
+            f"{pending} da verificare",
+        ])
+        self.summary_label.setText("  ·  ".join(parts))
 
     def _ticket_url_for_row(self, row: int) -> str:
         # The link belongs to the visible cell, not to the row's position in
@@ -1186,7 +1481,21 @@ class ChecklistWindow(QMainWindow):
             elif nopass_item and bool(nopass_item.data(Qt.UserRole)):
                 result = "No pass"
             note = note_item.text().strip() if note_item else ""
-            records.append(ChecklistRecord(item.text, item.source, item.kind, result=result, note=note, ticket_number=item.ticket_number, ticket_url=item.ticket_url))
+            records.append(
+                ChecklistRecord(
+                    item.text,
+                    item.source,
+                    item.kind,
+                    result=result,
+                    note=note,
+                    ticket_number=item.ticket_number,
+                    ticket_url=item.ticket_url,
+                    structured=item.structured,
+                    risk_bucket=item.risk_bucket,
+                    validation_status=item.validation_status,
+                    origin_kind=item.origin_kind,
+                )
+            )
         return records
 
     def _downloads_dir(self) -> Path:
@@ -1249,7 +1558,15 @@ class ChecklistWindow(QMainWindow):
             QMessageBox.information(self, "Esportazione PDF", "Una generazione PDF è già in corso, attendere il completamento.")
             return
         # I dati della tabella si leggono qui (thread GUI); il worker riceve solo copie.
-        worker = PdfExportWorker(self._collect_records(), target, dict(self._header_info()))
+        audit_payload = self.last_sampling_audit.to_dict() if self.last_sampling_audit is not None else None
+        seed_val = self.last_sampling_audit.seed if self.last_sampling_audit is not None else None
+        worker = PdfExportWorker(
+            self._collect_records(),
+            target,
+            dict(self._header_info()),
+            sampling_audit=audit_payload,
+            seed=seed_val,
+        )
         thread = QThread()
         worker.moveToThread(thread)
         # Slot legati a self (thread GUI): Qt usa una connessione accodata, mai lambda nel thread worker.
@@ -1315,7 +1632,30 @@ class ChecklistWindow(QMainWindow):
                 thread.wait(timeout_ms)
 
     def _project_payload(self) -> dict[str, Any]:
-        return {
+        serialized_items: list[dict[str, Any]] = []
+        for record in self._collect_records():
+            entry: dict[str, Any] = {
+                "text": record.text,
+                "source": record.source,
+                "kind": record.kind,
+                "ticket_number": record.ticket_number,
+                "ticket_url": record.ticket_url,
+                "result": record.result,
+                "pass": record.result == "Pass",
+                "nopass": record.result == "No pass",
+                "note": record.note,
+            }
+            if record.structured:
+                entry["structured"] = dict(record.structured)
+            if record.risk_bucket:
+                entry["risk_bucket"] = record.risk_bucket
+            if record.validation_status:
+                entry["validation_status"] = record.validation_status
+            if record.origin_kind:
+                entry["origin_kind"] = record.origin_kind
+            serialized_items.append(entry)
+
+        payload: dict[str, Any] = {
             "version": PROJECT_VERSION,
             "saved_at": datetime.now().isoformat(timespec="seconds"),
             "header": self._header_info(),
@@ -1323,21 +1663,12 @@ class ChecklistWindow(QMainWindow):
             "map_filter": self.map_filter_combo.currentText().strip() or "Tutti",
             "map_period_months": self._selected_map_period_months(),
             "map_file_path": self.map_file_edit.text().strip(),
-            "items": [
-                {
-                    "text": record.text,
-                    "source": record.source,
-                    "kind": record.kind,
-                    "ticket_number": record.ticket_number,
-                    "ticket_url": record.ticket_url,
-                    "result": record.result,
-                    "pass": record.result == "Pass",
-                    "nopass": record.result == "No pass",
-                    "note": record.note,
-                }
-                for record in self._collect_records()
-            ],
+            "sampling_config": asdict(self.sampling_config),
+            "items": serialized_items,
         }
+        if self.last_sampling_audit is not None:
+            payload["sampling_audit"] = self.last_sampling_audit.to_dict()
+        return payload
 
     def _autosave_dir(self) -> Path:
         location = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
@@ -1448,6 +1779,36 @@ class ChecklistWindow(QMainWindow):
                 self.map_period_combo.setCurrentIndex(period_index)
             self.map_file_edit.setText(str(data.get("map_file_path", "")))
 
+            raw_sc = data.get("sampling_config")
+            if isinstance(raw_sc, dict):
+                self._apply_sampling_config(
+                    RiskSamplingConfig(
+                        mode=str(raw_sc.get("mode", SAMPLING_MODE_RANDOM)),
+                        total_target_count=self.map_count_spin.value(),
+                        critical_quota=self._safe_int(raw_sc.get("critical_quota", 1), 1),
+                        recurrent_quota=self._safe_int(raw_sc.get("recurrent_quota", 1), 1),
+                        recent_quota=self._safe_int(raw_sc.get("recent_quota", 1), 1),
+                        random_quota=self._safe_int(raw_sc.get("random_quota", 1), 1),
+                        recent_days=self._safe_int(raw_sc.get("recent_days", 30), 30),
+                        random_seed=raw_sc.get("random_seed"),
+                        include_mandatory_safety=bool(raw_sc.get("include_mandatory_safety", True)),
+                    )
+                )
+
+            raw_audit = data.get("sampling_audit")
+            if isinstance(raw_audit, dict) and raw_audit:
+                self.last_sampling_audit = SamplingAudit(
+                    mode=str(raw_audit.get("mode", SAMPLING_MODE_RANDOM)),
+                    seed=self._safe_int(raw_audit.get("seed", 0), 0),
+                    dataset_version=str(raw_audit.get("dataset_version", "N/D")),
+                    filters=dict(raw_audit.get("filters") or {}),
+                    population=dict(raw_audit.get("population") or {}),
+                    warnings=list(raw_audit.get("warnings") or []),
+                )
+                self.sampling_audit_label.setText(self.last_sampling_audit.summary_line())
+            else:
+                self.last_sampling_audit = None
+
             records: list[ChecklistRecord] = []
             for raw in data.get("items", []):
                 if not isinstance(raw, dict):
@@ -1456,7 +1817,7 @@ class ChecklistWindow(QMainWindow):
                 if not text:
                     continue
                 kind = str(raw.get("kind", "MAP")).strip() or "MAP"
-                if kind not in {"MAP", "ANALYZER"}:
+                if kind not in {"SICUREZZA", "MAP", "ANALYZER"}:
                     continue
                 source_label = str(raw.get("source", ""))
                 ticket_number = str(raw.get("ticket_number", raw.get("ticket", "")))
@@ -1470,12 +1831,28 @@ class ChecklistWindow(QMainWindow):
                 if result not in {"", "Pass", "No pass"}:
                     result = ""
                 note = str(raw.get("note", ""))
-                records.append(ChecklistRecord(text, source_label, kind, result=result, note=note, ticket_number=ticket_number, ticket_url=ticket_url))
+                raw_structured = raw.get("structured")
+                structured_map = raw_structured if isinstance(raw_structured, dict) else None
+                records.append(
+                    ChecklistRecord(
+                        text,
+                        source_label,
+                        kind,
+                        result=result,
+                        note=note,
+                        ticket_number=ticket_number,
+                        ticket_url=ticket_url,
+                        structured=structured_map,
+                        risk_bucket=str(raw.get("risk_bucket", "") or ""),
+                        validation_status=str(raw.get("validation_status", "") or ""),
+                        origin_kind=str(raw.get("origin_kind", "") or ""),
+                    )
+                )
             if not records:
                 raise ValueError("Il file lavoro non contiene controlli validi.")
 
             self.external_items = [
-                ChecklistItem(record.text, record.source, "ANALYZER", ticket_number=record.ticket_number, ticket_url=record.ticket_url)
+                self._item_from_record(record)
                 for record in records if record.kind == "ANALYZER"
             ]
             self._update_external_label()
@@ -1483,10 +1860,12 @@ class ChecklistWindow(QMainWindow):
             self.current_project_path = source
             self._apply_records_to_table(records)
             self._set_dirty(False)
+            safety_count = sum(1 for r in records if r.kind == "SICUREZZA")
             map_count = sum(1 for r in records if r.kind == "MAP")
             analyzer_count = sum(1 for r in records if r.kind == "ANALYZER")
+            safety_part = f"{safety_count} Sicurezza + " if safety_count else ""
             self.summary_label.setText(
-                f"Lavoro caricato: {map_count} segnalazioni MAP random + "
+                f"Lavoro caricato: {safety_part}{map_count} segnalazioni MAP + "
                 f"{analyzer_count} controlli Analyzer = {len(records)} controlli totali. File: {source}"
             )
         except Exception as exc:
@@ -1497,8 +1876,9 @@ class ChecklistWindow(QMainWindow):
             map_path = self._selected_map_path()
             text = (
                 f"File segnalazioni MAP in uso:\n{map_path}\n\n"
-                "Le segnalazioni MAP sono filtrate sul Commercial code e sul periodo scelti in GUI, poi estratte casualmente. "
-                "Con filtro 'Tutti' pesca da tutte le righe MAP con Title/Titolo valido. "
+                "Le segnalazioni MAP sono filtrate sul Commercial code e sul periodo scelti in GUI, "
+                "poi estratte in modalità Casuale classica oppure Mista basata sul rischio (§17) "
+                "con tracciamento di seed, versione dataset e popolazione.\n"
                 "Il numero presente nella colonna Ticket/Numero Ticket viene importato e mostrato nella colonna Ticket.\n\n"
             )
         except Exception:

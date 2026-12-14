@@ -106,3 +106,33 @@ Ogni sezione §4–§9 sarà accompagnata da test automatici dedicati prima dell
 | `Embedding:multilingual_e5_base` | AUTO | - | - | - | - | - | - | - | Pesi locali non scaricati |
 | `Embedding:bge_m3` | AUTO | - | - | - | - | - | - | - | Pesi locali non scaricati |
 | `Ibrido:qwen3_embedding_0_6b+qwen3_5_4b_int4` | AUTO | - | - | - | - | - | - | - | LLM `Qwen3.5-4B-int4-ov` non scaricato in locale |
+
+---
+
+## 5. Risultati post-implementazione Fase 3 (`v2.5.0`)
+
+- **Branch**: `feat/phase3-checklist-v250` (da `master` @ `f6ce944`, versione aggiornata a `2.5.0` in `version.txt`).
+- **Data verifica finale**: 2026-12-14
+- **Comando lint**: `.\.venv\Scripts\python.exe -m ruff check collaudo_suite tests tools`
+  - **Esito**: **All checks passed!** (exit code `0`, 0 errori su tutto il repository).
+- **Comando test completo**: `.\.venv\Scripts\python.exe -m pytest -v`
+  - **Esito**: **125 passed in 117.76s (0:01:57)** (`0 failed`; `test_gui.py` + `test_phase3_checklist.py`: `30 passed in 39.15s`, `exit code 0`).
+  - Riepilogo per file di test:
+    - `tests/test_ai_engine.py`: **12 passed**
+    - `tests/test_cleanup_contracts.py`: **4 passed**
+    - `tests/test_concepts.py`: **4 passed**
+    - `tests/test_core.py`: **31 passed**
+    - `tests/test_gui.py`: **20 passed**
+    - `tests/test_memory.py`: **6 passed**
+    - `tests/test_owner_pdf.py`: **5 passed**
+    - `tests/test_phase1_hardening.py`: **7 passed**
+    - `tests/test_phase2_stats_ai.py`: **8 passed**
+    - `tests/test_phase3_checklist.py`: **10 passed** *(nuova suite dedicata ai requisiti §15–§17, parser multi-formato, `control_exchange` e UI `ChecklistWindow`/`AnalyzerWindow`)*
+    - `tests/test_semantic.py`: **5 passed**
+    - `tests/test_updater.py`: **8 passed**
+    - `tests/test_v20.py`: **5 passed**
+
+### Verifica copertura per requisito (§15–§17)
+- **§15 (`test_structured_control_complete_fields_without_invented_data`, `test_structured_control_hazard_guardrail_and_operator_validation`, `test_control_exchange_preserves_structured_payload_roundtrip`, `test_analyzer_populate_controls_builds_and_exports_structured_controls`)**: verificati tutti i campi operativi 5W+1H (`WHAT`, `WHY`, `WHO`, `WHEN`, `WHERE`, `HOW`), condizioni di prova, strumentazione, unità di misura, criteri di accettazione, tolleranza, evidenza richiesta, blocco di istruzioni potenzialmente pericolose, fallback esplicito su dato tecnico mancante, roundtrip completo in XLSX (`Dettaglio_Strutturato`) e JSON, ed integrazione `AnalyzerWindow`.
+- **§16 (`test_procedure_library_imports_all_supported_formats`, `test_procedure_approved_only_and_conflict_detection`, `test_dialogs_procedure_structured_and_sampling_config`)**: verificati parsing ed estrazione revisione/metadati da DOCX, PDF, TXT, Markdown e HTML, filtri metadati (`machine_family`, `component`, ecc.), esclusione automatica di procedure non approvate, rilevamento conflitti tra fonti approvate senza scelta arbitraria, e dialoghi GUI di gestione/validazione.
+- **§17 (`test_risk_mixed_sampling_mandatory_safety_llm_guard_and_audit`, `test_load_enriched_map_pool_from_xlsx_with_dates_status_and_occurrences`, `test_checklist_window_phase3_workflow_and_project_roundtrip`)**: verificati conservazione modalità `random`, nuova modalità `risk_mixed`, inclusione non campionabile della sezione `SICUREZZA`, divieto di promozione a critico sulla sola base LLM, arricchimento pool MAP con date/stato/occorrenze, salvataggio/caricamento `.rcl.json` compatibile e presenza di `SamplingAudit` (seed, versione dataset, filtri, popolazione) nell'export PDF.

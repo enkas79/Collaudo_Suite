@@ -43,6 +43,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..checklist.dialogs import StructuredControlDialog
+from ..checklist.procedures import TechnicalProcedureLibrary
+from ..checklist.structured_controls import StructuredControl, build_structured_control
 from ..control_exchange import ExternalControl
 from ..pdf_viewer import show_guide_pdf
 from ..styles import ANALYZER_QSS, enable_styled_combo_popup
@@ -489,6 +492,8 @@ class AnalyzerWindow(QMainWindow):
         header_view.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         for col in (3, 4, 5, 6, 7):
             header_view.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        self.controls_table.cellDoubleClicked.connect(lambda _r, _c: self._inspect_selected_control())
+        self._structured_controls_by_row: list[StructuredControl] = []
         controls_tab_layout.addWidget(self.controls_table, 1)
 
         buttons = QHBoxLayout()
@@ -496,11 +501,14 @@ class AnalyzerWindow(QMainWindow):
         select_all.clicked.connect(lambda: self._set_all_controls_checked(True))
         deselect_all = QPushButton("Deseleziona tutti")
         deselect_all.clicked.connect(lambda: self._set_all_controls_checked(False))
+        self.btn_inspect_control = QPushButton("Dettaglio 5W+1H / Valida...")
+        self.btn_inspect_control.clicked.connect(self._inspect_selected_control)
         self.btn_send_controls = QPushButton("Invia alla Checklist")
         self.btn_send_controls.setEnabled(False)
         self.btn_send_controls.clicked.connect(self.send_controls_to_checklist)
         buttons.addWidget(select_all)
         buttons.addWidget(deselect_all)
+        buttons.addWidget(self.btn_inspect_control)
         buttons.addStretch(1)
         buttons.addWidget(self.btn_send_controls)
         controls_tab_layout.addLayout(buttons)
@@ -1403,7 +1411,18 @@ class AnalyzerWindow(QMainWindow):
         return f"Verificare: {cleaned}"
 
     def _populate_controls_table(self, report: AnalysisReport) -> None:
-        rows = []
+        rows: list[tuple[str, int, str, str, str, StructuredControl]] = []
+        try:
+            proc_library = TechnicalProcedureLibrary()
+        except Exception:
+            proc_library = None
+
+        machines_by_group: dict[object, list[str]] = {}
+        for drow in report.detail:
+            gid = drow.get("ID_GRUPPO")
+            cfg = str(drow.get("CONFIGURAZIONE_MACCHINA", "") or "").strip()
+            if gid is not None and cfg and cfg != "N/D":
+                machines_by_group.setdefault(gid, []).append(cfg)
 
         def category(row: dict[str, object]) -> str:
             parts = [str(row.get("CATEGORIA PROPOSTA", "")), str(row.get("CODICI_TECNICI", ""))]
@@ -1411,23 +1430,55 @@ class AnalyzerWindow(QMainWindow):
 
         if report.mode == "no_keywords":
             for row in report.summary:
-                rows.append((
-                    str(row.get("CONCETTO PRINCIPALE DEL GRUPPO", "")),
-                    int(row.get("NUMERO DI OCCORRENZE", 1) or 1),
-                    str(row.get("DATA PIU RECENTE", "")),
-                    category(row),
-                ))
+                original = str(row.get("CONCETTO PRINCIPALE DEL GRUPPO", ""))
+                occ = int(row.get("NUMERO DI OCCORRENZE", 1) or 1)
+                latest_date = str(row.get("DATA PIU RECENTE", ""))
+                cat_text = category(row)
+                gid = row.get("ID_GRUPPO")
+                machine_vals = sorted(set(machines_by_group.get(gid, [])))
+                machine_label = ", ".join(machine_vals[:3])
+                involved_orders = row.get("COMMESSE COINVOLTE")
+                structured = build_structured_control(
+                    origin_anomaly=original,
+                    title=str(row.get("SINTESI_LLM", "") or row.get("CONCETTO BREVE", "") or ""),
+                    machine_config=machine_label,
+                    category=str(row.get("CATEGORIA PROPOSTA", "") or ""),
+                    technical_codes=str(row.get("CODICI_TECNICI", "") or ""),
+                    occurrences=occ,
+                    involved_orders=involved_orders if isinstance(involved_orders, int) else None,
+                    responsible=str(row.get("RESPONSABILE", "") or ""),
+                    symptom=str(row.get("SINTOMO", "") or ""),
+                    failure_mode=str(row.get("MODALITA_GUASTO", "") or ""),
+                    operating_condition=str(row.get("CONDIZIONE_OPERATIVA", "") or ""),
+                    confirmed_cause=str(row.get("CAUSA_CONFERMATA", "") or ""),
+                    corrective_action=str(row.get("INTERVENTO_LLM", "") or ""),
+                    llm_only=bool(row.get("SINTESI_LLM") and not row.get("CONCETTO VALIDATO")),
+                    procedure_library=proc_library,
+                )
+                rows.append((original, occ, latest_date, cat_text, machine_label, structured))
         elif report.mode == "with_keywords":
             for row in report.summary:
-                rows.append((
-                    str(row.get("TESTO TROVATO", "")),
-                    1,
-                    str(row.get("DATA", "")),
-                    category(row),
-                ))
+                original = str(row.get("TESTO TROVATO", ""))
+                latest_date = str(row.get("DATA", ""))
+                cat_text = category(row)
+                machine_label = str(row.get("CONFIGURAZIONE_MACCHINA", "") or "")
+                if machine_label == "N/D":
+                    machine_label = ""
+                structured = build_structured_control(
+                    origin_anomaly=original,
+                    machine_config=machine_label,
+                    category=str(row.get("CATEGORIA PROPOSTA", "") or ""),
+                    technical_codes=str(row.get("CODICI_TECNICI", "") or ""),
+                    occurrences=1,
+                    responsible=str(row.get("RESPONSABILE", "") or ""),
+                    procedure_library=proc_library,
+                )
+                rows.append((original, 1, latest_date, cat_text, machine_label, structured))
 
+        self._structured_controls_by_row = []
         self.controls_table.setRowCount(len(rows))
-        for index, (original, occurrences, latest_date, technical_codes) in enumerate(rows):
+        for index, (original, occurrences, latest_date, technical_codes, machine_label, structured) in enumerate(rows):
+            self._structured_controls_by_row.append(structured)
             use_item = QTableWidgetItem("")
             use_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
             use_item.setCheckState(Qt.CheckState.Checked)
@@ -1436,16 +1487,49 @@ class AnalyzerWindow(QMainWindow):
             original_item = QTableWidgetItem(original)
             original_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             self.controls_table.setItem(index, 1, original_item)
-            self.controls_table.setItem(index, 2, QTableWidgetItem(self._suggest_control(original)))
+
+            ctrl_item = QTableWidgetItem(structured.compact_text())
+            ctrl_item.setToolTip(
+                f"ID: {structured.control_id} | Stato: {structured.validation_status}\n"
+                f"Tolleranza: {structured.tolerance}\nProcedura: {structured.reference_procedure}"
+            )
+            self.controls_table.setItem(index, 2, ctrl_item)
 
             occ_item = QTableWidgetItem(str(occurrences))
             occ_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self.controls_table.setItem(index, 3, occ_item)
             self.controls_table.setItem(index, 4, QTableWidgetItem(latest_date))
-            self.controls_table.setItem(index, 5, QTableWidgetItem(""))
+            self.controls_table.setItem(index, 5, QTableWidgetItem(machine_label))
             self.controls_table.setItem(index, 6, QTableWidgetItem(technical_codes))
-            self.controls_table.setItem(index, 7, QTableWidgetItem(""))
+            self.controls_table.setItem(index, 7, QTableWidgetItem(", ".join(structured.map_tickets)))
         self.controls_table.resizeRowsToContents()
+
+    def _inspect_selected_control(self) -> None:
+        row = self.controls_table.currentRow()
+        if row < 0 or row >= len(self._structured_controls_by_row):
+            QMessageBox.information(self, "Dettaglio controllo", "Seleziona una riga nella tabella controlli.")
+            return
+        current = self._structured_controls_by_row[row]
+        dlg = StructuredControlDialog(current, default_operator="", editable=True, parent=self)
+        try:
+            if dlg.exec() == QDialog.DialogCode.Accepted:
+                updated = dlg.result_control
+                self._structured_controls_by_row[row] = updated
+                ctrl_item = self.controls_table.item(row, 2)
+                if ctrl_item is not None:
+                    ctrl_item.setText(updated.compact_text())
+                    ctrl_item.setToolTip(
+                        f"ID: {updated.control_id} | Stato: {updated.validation_status}\n"
+                        f"Tolleranza: {updated.tolerance}\nProcedura: {updated.reference_procedure}"
+                    )
+                machine_item = self.controls_table.item(row, 5)
+                if machine_item is not None and updated.machine_config != "Non specificata":
+                    machine_item.setText(updated.machine_config)
+                ticket_item = self.controls_table.item(row, 7)
+                if ticket_item is not None:
+                    ticket_item.setText(", ".join(updated.map_tickets))
+        finally:
+            dlg.deleteLater()
 
     def _set_all_controls_checked(self, checked: bool) -> None:
         state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
@@ -1470,6 +1554,11 @@ class AnalyzerWindow(QMainWindow):
                 occurrences = max(1, int(value(3) or "1"))
             except ValueError:
                 occurrences = 1
+            structured_payload: dict[str, object] = {}
+            if 0 <= row < len(self._structured_controls_by_row):
+                struct_obj = StructuredControl.from_dict(self._structured_controls_by_row[row].to_dict())
+                struct_obj.what_check = control_text
+                structured_payload = struct_obj.to_dict()
             controls.append(ExternalControl(
                 control=control_text,
                 original=value(1),
@@ -1479,6 +1568,7 @@ class AnalyzerWindow(QMainWindow):
                 category=value(6),
                 ticket=value(7),
                 source="Analyzer",
+                structured=structured_payload,
             ))
         return controls
 

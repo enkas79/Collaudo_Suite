@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 from xml.sax.saxutils import escape as xml_escape
 
 try:
@@ -29,20 +30,28 @@ TICKET_BASE_URL = "https://jarvis.breton.it/UI/#/ticketing/ticket/Ticket_"
 class ChecklistItem:
     text: str
     source: str
-    kind: str  # "MAP" or "ANALYZER"
+    kind: str  # "MAP", "ANALYZER" o "SICUREZZA"
     ticket_number: str = ""
     ticket_url: str = ""
+    structured: Mapping[str, Any] | None = None
+    risk_bucket: str = ""
+    validation_status: str = ""
+    origin_kind: str = ""
 
 
 @dataclass(frozen=True)
 class ChecklistRecord:
     text: str
     source: str
-    kind: str  # "MAP" or "ANALYZER"
+    kind: str  # "MAP", "ANALYZER" o "SICUREZZA"
     result: str = ""  # "Pass", "No pass" or ""
     note: str = ""
     ticket_number: str = ""
     ticket_url: str = ""
+    structured: Mapping[str, Any] | None = None
+    risk_bucket: str = ""
+    validation_status: str = ""
+    origin_kind: str = ""
 
 
 def clean_text(text: str) -> str:
@@ -805,7 +814,17 @@ def sample_items_from_pool(
 def _record_fields(record: ChecklistRecord | ChecklistItem) -> ChecklistRecord:
     if isinstance(record, ChecklistRecord):
         return record
-    return ChecklistRecord(record.text, record.source, record.kind, ticket_number=record.ticket_number, ticket_url=record.ticket_url)
+    return ChecklistRecord(
+        record.text,
+        record.source,
+        record.kind,
+        ticket_number=record.ticket_number,
+        ticket_url=record.ticket_url,
+        structured=record.structured,
+        risk_bucket=record.risk_bucket,
+        validation_status=record.validation_status,
+        origin_kind=record.origin_kind,
+    )
 
 
 def _pass_text(result: str, target: str) -> str:
@@ -818,6 +837,7 @@ def _header_value(header_info: Mapping[str, str] | None, key: str) -> str:
 
 def _kind_section_label(kind: str) -> str:
     labels = {
+        "SICUREZZA": "CONTROLLI OBBLIGATORI DI SICUREZZA",
         "MAP": "SEGNALAZIONI MAP",
         "ANALYZER": "CONTROLLI IMPORTATI DA ANALYZER",
     }
@@ -875,6 +895,7 @@ def export_pdf(
     source_random: str = "",
     header_info: Mapping[str, str] | None = None,
     seed: int | None = None,
+    sampling_audit: Mapping[str, Any] | None = None,
 ) -> Path:
     """Export a printable PDF. Pass / No pass cells are filled from the GUI state."""
     from reportlab.lib import colors
@@ -1040,8 +1061,29 @@ def export_pdf(
     meta_lines = [f"Generata il: {datetime.now().strftime('%d/%m/%Y %H:%M')}"]
     if source_random:
         meta_lines.append(f"Sorgente random: {source_random}")
-    if seed is not None:
-        meta_lines.append(f"Seed casuale: {seed}")
+    effective_seed = seed if seed is not None else (sampling_audit.get("seed") if isinstance(sampling_audit, Mapping) else None)
+    if effective_seed is not None:
+        meta_lines.append(f"Seed casuale: {effective_seed}")
+    if isinstance(sampling_audit, Mapping) and sampling_audit:
+        ds_ver = str(sampling_audit.get("dataset_version", "") or "").strip()
+        mode_lbl = str(sampling_audit.get("mode", "") or "").strip()
+        if mode_lbl:
+            meta_lines.append(f"Campionamento: {mode_lbl}")
+        if ds_ver:
+            meta_lines.append(f"Dataset: {ds_ver}")
+        filters = sampling_audit.get("filters")
+        if isinstance(filters, Mapping) and filters:
+            f_txt = ", ".join(f"{k}={v}" for k, v in filters.items() if v not in ("", None))
+            if f_txt:
+                meta_lines.append(f"Filtri: {f_txt}")
+        pop = sampling_audit.get("population")
+        if isinstance(pop, Mapping) and pop:
+            meta_lines.append(
+                f"Popolazione MAP: {pop.get('eligible_pool_size', 0)}/{pop.get('total_rows_read', 0)} "
+                f"(Obb:{pop.get('mandatory_included', 0)}, Crit:{pop.get('critical_selected', 0)}, "
+                f"Ric:{pop.get('recurrent_selected', 0)}, Rec:{pop.get('recent_selected', 0)}, "
+                f"Cas:{pop.get('random_selected', 0)})"
+            )
     meta_lines.append("Gli esiti Pass / No pass e le note riflettono la compilazione nella suite.")
 
     data = [[
@@ -1072,11 +1114,36 @@ def export_pdf(
         row_index = len(data)
         pass_mark = _pass_text(item.result, "Pass")
         nopass_mark = _pass_text(item.result, "No pass")
+        control_display = item.text
+        if isinstance(item.structured, Mapping) and item.structured:
+            extra_lines: list[str] = []
+            cid = str(item.structured.get("control_id", "") or "").strip()
+            how_txt = str(item.structured.get("how_method", "") or "").strip()
+            tol_txt = str(item.structured.get("tolerance", "") or "").strip()
+            proc_txt = str(item.structured.get("reference_procedure", "") or "").strip()
+            rev_txt = str(item.structured.get("reference_revision", "") or "").strip()
+            val_txt = str(item.validation_status or item.structured.get("validation_status", "") or "").strip()
+            if cid:
+                control_display = f"[{cid}] {control_display}"
+            if item.risk_bucket:
+                extra_lines.append(f"Origine selezione: {item.risk_bucket}")
+            if how_txt:
+                extra_lines.append(f"HOW: {how_txt}")
+            if tol_txt:
+                extra_lines.append(f"Tolleranza: {tol_txt}")
+            if proc_txt:
+                ref_full = f"{proc_txt} (Rev. {rev_txt})" if rev_txt and rev_txt != proc_txt else proc_txt
+                extra_lines.append(f"Procedura: {ref_full}")
+            if val_txt:
+                extra_lines.append(f"Stato: {val_txt}")
+            if extra_lines:
+                control_display = control_display + "\n" + " | ".join(extra_lines)
+
         data.append([
             _pdf_paragraph(str(display_idx), center_style),
             _pdf_paragraph(item.kind, center_style),
             _pdf_ticket_paragraph(item.ticket_number, item.ticket_url, center_style),
-            _pdf_paragraph(item.text, cell_style),
+            _pdf_paragraph(control_display, cell_style),
             _pdf_paragraph(pass_mark, center_style),
             _pdf_paragraph(nopass_mark, center_style),
             _pdf_paragraph(item.note, cell_style),

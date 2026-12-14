@@ -144,3 +144,31 @@ Tutte le criticità §10–§14 confermate nella sezione 7 sono state implementa
 - **`pytest -v`**: **115 passed in 149.18s** (0 fallimenti, inclusi gli 8 test dedicati in `tests/test_phase2_stats_ai.py`).
 - **`tools/benchmark_ai.py --dataset independent`**: benchmark su `400` anomalie e `540` coppie etichettate (`dataset_origin = "synthetic_test"`), con confronto reale Classico vs Embedding locali disponibili vs Ibrido/modelli non presenti segnalati in modo trasparente.
 
+---
+
+## 9. Verifica puntuale e chiusura Fase 3 — Miglioramento della Checklist (§15–§17, `v2.5.0`)
+
+- **Versione baseline Fase 3**: `2.4.3` (`master` commit `f6ce944`, branch `feat/phase3-checklist-v250`)
+- **Versione obiettivo Fase 3**: `2.5.0`
+
+### §15 — Generazione intelligente dei controlli (`structured_controls.py`, `control_exchange.py`, `analyzer/app.py`, `checklist/app.py`, `checklist/dialogs.py`)
+**Stato: CONFERMATA E RISOLTA.**
+- *Criticità iniziale*: `AnalyzerWindow._suggest_control()` e `ChecklistWindow` gestivano i controlli come singole stringhe descrittive (`"Verificare ..."`) prive di campi strutturati 5W+1H, condizioni di prova, strumentazione, tolleranze/criteri di accettazione, evidenza richiesta, tracciabilità ai ticket MAP e distinzione tra generato AI/regole vs validato.
+- *Soluzione implementata*: introdotto `StructuredControl` (`collaudo_suite/checklist/structured_controls.py`) con tutti i campi operativi completi, guardrail anti-istruzioni pericolose, fallback esplicito `"Dato tecnico non disponibile – Richiesta validazione dell'operatore"` senza mai inventare tolleranze, persistenza in `Dettaglio_Strutturato` (XLSX), JSON exchange e `.rcl.json` (preservando retrocompatibilità legacy).
+
+### §16 — Integrazione delle procedure tecniche Breton (`checklist/procedures.py`, `checklist/dialogs.py`, `checklist/app.py`)
+**Stato: CONFERMATA E RISOLTA.**
+- *Criticità iniziale*: `checklist/core.py` non disponeva di un repository locale di procedure tecniche interrogabile né di parser multi-formato o meccanismo di citazione documento + revisione + sezione o rilevamento conflitti tra fonti.
+- *Soluzione implementata*: introdotto `TechnicalProcedureLibrary` con parser locale **DOCX, PDF (`QPdfDocument` + fallback `zlib`), TXT, Markdown, HTML** (zero nuove dipendenze), filtri metadati (`machine_family`, `machine_model`, `configuration`, `component`, `test_phase`, `control_type`), uso esclusivo di fonti `approved=True` per proporre metodi/tolleranze, segnalazione di conflitti senza scelta arbitraria (`"Dati tecnici discordanti tra procedure approvate – Richiesta validazione dell'operatore"`) e separazione esplicita `AI_GENERATED` / `APPROVED_PROCEDURE` / `OPERATOR_VALIDATED`.
+
+### §17 — Campionamento MAP basato sul rischio (`checklist/sampling.py`, `checklist/core.py`, `checklist/app.py`)
+**Stato: CONFERMATA E RISOLTA.**
+- *Criticità iniziale*: la selezione dei controlli MAP utilizzava esclusivamente campionamento casuale semplice (`random.sample`), senza sezione di sicurezza obbligatoria non campionabile né stratificazione deterministica per criticità, ricorrenza e recenza né audit persistente su progetto/PDF.
+- *Soluzione implementata*: introdotto `select_checklist_controls()` con preservazione della modalità classica `"random"` e aggiunta della modalità configurabile `"risk_mixed"` (sicurezza obbligatoria `SICUREZZA` sempre inclusa e non soggetta a campionamento, controlli critici da sole regole deterministiche con blocco su severità solo-LLM, ricorrenti, recenti e casuali), arricchimento metadati MAP (`load_enriched_map_pool`) in worker `QThread`, configurazione seed/quote e audit completo in PDF (`SamplingAudit`: seed, versione dataset, filtri, popolazione).
+
+### Rischi di regressione verificati e mitigati
+1. Contratti storici GUI e cleanup (`tests/test_cleanup_contracts.py`, `tests/test_gui.py`): preservate le 8 colonne di `AnalyzerWindow.controls_table`, l'assenza di `review_table`, `"Priorita proposta"` e `"Da riesaminare"`, nonché tutte le 7 colonne storiche (`COL_N..COL_NOTE`) e i callback di `ChecklistWindow`.
+2. Risultato finale Fase 3 (`v2.5.0`):
+   - **`ruff check collaudo_suite tests tools`**: `All checks passed!` (0 errori).
+   - **`pytest -v`**: **125 passed** (0 fallimenti, inclusi i 10 nuovi test in `tests/test_phase3_checklist.py`).
+
