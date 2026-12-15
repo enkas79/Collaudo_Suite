@@ -1,36 +1,75 @@
-# Collaudo Suite — 2.1.1
+# Collaudo Suite — 2.5.2
 
-Applicazione desktop Python/PySide6 per il collaudo software: analizza anomalie ricorrenti da file Excel, le trasforma in controlli operativi e le integra nella checklist insieme alle segnalazioni MAP.
+Applicazione desktop Python/PySide6 per il collaudo software e meccanico/macchina: analizza anomalie ricorrenti da file Excel, le trasforma in controlli operativi strutturati e le integra nella checklist insieme alle segnalazioni MAP.
 
-**Versione corrente:** 2.1.1 — la fonte ufficiale è [version.txt](version.txt).
+**Versione corrente:** 2.5.2 — la fonte ufficiale è [version.txt](version.txt).
 **Autore:** Enrico Martini.
 
 ## Download e requisiti
 
 - [Ultima release Windows](https://github.com/enkas79/Collaudo_Suite/releases/latest): scaricare l'installer della versione disponibile.
-- Per l'esecuzione da sorgente: Python 3.11 o superiore, PySide6 e dipendenze in `pyproject.toml` / `requirements.txt`.
+- Per l'esecuzione da sorgente: Python 3.11 o superiore, PySide6, OpenVINO / ONNX Runtime e dipendenze in `pyproject.toml` / `requirements.txt`.
+- I modelli AI locali (embedding e LLM opzionale) operano interamente offline; se mancanti, possono essere scaricati e installati automaticamente in locale nella cartella `models/` (o nella directory utente scrivibile).
 - La distribuzione automatica dell'installer è attualmente prevista per Windows.
 
 ## Funzionalità
 
 ### Analyzer
 
-- Analisi di uno o più file Excel, con configurazione del foglio, delle colonne del testo e della data e della riga iniziale.
-- Ricerca per parole chiave e raggruppamento delle anomalie per similarità, con soglie e numero minimo di occorrenze configurabili.
-- Filtro temporale, anche senza limite; riepilogo delle occorrenze, date e codici tecnici, grafico e report.
-- Generazione di suggerimenti di controllo, selezione e invio diretto alla Checklist.
-- Analisi annullabile e salvataggio delle preferenze.
+- Analisi di uno o più file Excel, con configurazione del foglio, delle colonne del testo, della data, del responsabile (predefinita `J`) e della riga iniziale.
+- Tre motori di raggruppamento selezionabili: **Semantico** (embedding locale), **Ibrido** (embedding + LLM locale OpenVINO + dizionario tecnico Breton) e **Combinato** (classico), con soglie, profili e numero minimo di occorrenze configurabili.
+- Gerarchia decisionale deterministica: regole tecniche di incompatibilità, decisioni e concetti validati manualmente (SQLite locale) e dizionario tecnico Breton (`Dizionario_tecnico.csv` + `Dizionario_sinonimi_Breton.json`) prevalgono sulle valutazioni AI.
+- Validazione rigorosa delle risposte LLM (`ACCEPTED`, `REJECTED`, `REVIEW_REQUIRED`), individuazione dei gruppi incoerenti o con anomalie isolate/senza data verificata, e indicatori statistici su commesse univoche.
+- Filtro temporale, grafico, riepilogo delle occorrenze, date e codici tecnici; esportazione Excel/CSV protetta da formula injection (modalità essenziale a 4 colonne o completa) e invio diretto dei controlli selezionati alla Checklist.
+- Analisi annullabile, benchmark comparativo locale e salvataggio delle preferenze.
 
 ### Checklist
 
 - Importazione delle segnalazioni MAP da un file riepilogativo Excel locale, con filtro per Commercial code e periodo.
 - Periodi di 1, 3, 6 o 12 mesi oppure **Nessun limite**. Con un periodo limitato, le date sono riferite alla data di collaudo e gli estremi sono inclusi.
-- Selezione del numero di MAP e integrazione dei controlli Analyzer; importazione di controlli da XLSX, CSV e JSON.
-- Compilazione degli esiti Pass / No pass, note, riepilogo e apertura dei link associati ai ticket.
-- Salvataggio e riapertura dei lavori `.rcl.json`, rilevazione delle modifiche non salvate e autosalvataggio in una cartella dedicata.
-- Esportazione e stampa PDF in background.
+- Due modalità di estrazione: **Casuale classica** oppure **Mista basata sul rischio**, con inclusione sempre garantita dei controlli obbligatori di sicurezza (`SICUREZZA`) e selezione bilanciata tra segnalazioni critiche, ricorrenti, recenti e casuali con audit tracciabile (`seed`, dataset, filtri, popolazione).
+- Controlli strutturati **5W+1H** (`WHAT`, `WHY`, `WHO`, `WHEN`, `WHERE`, `HOW`), tolleranze, procedure di riferimento e consultazione locale delle procedure tecniche approvate Breton (`DOCX`, `PDF`, `TXT`, `MD`, `HTML`).
+- Visualizzazione sintetica nella tabella controlli e nel PDF esportato con la sola descrizione dell'anomalia per le voci importate da Excel/Analyzer e MAP, mantenendo il dettaglio completo 5W+1H ispezionabile e validabile in dialog e negli export strutturati.
+- Compilazione degli esiti Pass / No pass, note, riepilogo, apertura dei link associati ai ticket, salvataggio/riapertura `.rcl.json`, autosalvataggio e esportazione/stampa PDF in background.
 
 L'integrazione diretta con l'API JARVIS non è più disponibile dalla versione 1.5.0. Utilizzare il file MAP Excel. I riferimenti storici a JARVIS nel changelog non descrivono funzionalità attuali.
+
+## Novità della versione 2.5.2
+
+- **Stabilità thread Qt/CI:** convertiti `PdfExportWorker`, `MapLoadWorker`, `MapFiltersWorker` e `ProcedureImportWorker` in sottoclassi dirette di `QThread` con `parent` esplicito, eliminando la distruzione cross-thread di Shiboken e il crash `Aborted` durante l'esportazione PDF in background su Windows CI (`offscreen`).
+
+## Novità della versione 2.5.1
+
+- **Visualizzazione sintetica controlli Excel e MAP:** nella tabella Checklist, nel trasferimento da Analyzer e nel PDF esportato viene mostrata esclusivamente la descrizione dell'anomalia per le righe Excel/Analyzer e MAP, mantenendo invariati i metadati 5W+1H nel dettaglio ispezionabile e negli export dedicati.
+
+## Novità della versione 2.5.0 (Fase 3)
+
+- **Controlli operativi strutturati 5W+1H:** generazione completa con ID univoco, componente, modalità di verifica (`HOW`), strumentazione, tolleranza, stato di validazione e finestra di revisione/validazione operatore (`StructuredControlDialog`).
+- **Procedure tecniche Breton locali:** importazione, ricerca e filtro per famiglia macchina, componente e fase da `DOCX`, `PDF`, `TXT`, `Markdown` e `HTML`, con utilizzo delle sole fonti approvate e segnalazione di eventuali conflitti tra fonti.
+- **Campionamento MAP basato sul rischio:** modalità mista con controlli obbligatori di sicurezza non campionabili, quote per anomalie critiche/ricorrenti/recenti/casuali, blocco della promozione automatica a critico da solo LLM e audit completo del campionamento in UI, `.rcl.json` e PDF.
+
+## Novità della versione 2.4.3 (Fase 2)
+
+- **Indicatori statistici su commesse univoche:** distinzione tra file importati, analizzati, scartati, commesse univoche e incidenza reale con denominatore esplicito.
+- **Guardie semantiche Breton e ottimizzazione cache/RAM:** separazione di assi, componenti, negazioni e stati opposti; cache AI versionata con fingerprint completo (modello, tokenizer, dizionario, prompt) e riduzione dell'allocazione NxN; ampliamento del benchmark comparativo tra motori.
+
+## Novità della versione 2.4.2 (Fase 1)
+
+- **Affidabilità LLM e memoria validata:** schema JSON rigoroso per le risposte AI (`ACCEPTED`, `REJECTED`, `REVIEW_REQUIRED`), gestione gruppi incoerenti senza approvazione automatica, precedenza della memoria validata sull'AI, conservazione delle anomalie isolate e delle date non verificate, prevenzione formula injection nelle esportazioni Excel/CSV.
+
+## Novità della versione 2.4.0 – 2.4.1
+
+- **Motore AI ibrido offline OpenVINO:** integrazione locale di Embedding (`Qwen3 Embedding`) e LLM (`Qwen3 4B INT4`) in locale su CPU/GPU/NPU senza chiamate cloud esterne.
+- **Installazione automatica modelli locali:** download e posizionamento automatico in background dei modelli embedding e LLM mancanti in cartella scrivibile, con avanzamento e annullamento sicuro.
+
+## Novità della versione 2.2.0 – 2.3.0
+
+- **2.3.0:** rimozione della colonna *Priorità proposta* e della scheda *Da riesaminare* dalla vista controlli.
+- **2.2.0:** supporto configurabile della colonna responsabile (default `J`) e modalità di esportazione essenziale a 4 colonne.
+
+## Novità della versione 2.1.2
+
+- Miglioramenti all'esportazione report, guardie sui valori numerici nel raggruppamento e aggiornamento delle regole di classificazione.
 
 ## Novità della versione 2.1.1
 
@@ -52,7 +91,7 @@ L'integrazione diretta con l'API JARVIS non è più disponibile dalla versione 1
 - ONNX CPU predefinito, dizionario automatico e memoria SQLite 1.8 invariati. Regole di classificazione multietichetta e priorità proposte configurabili da Strumenti tramite JSON incluso o esterno.
 - Scheda Da riesaminare e foglio omonimo nel report: conserva le anomalie non raggruppate e gli indicatori di attenzione, anche in assenza di ricorrenze. Candidati non raggruppati con indicatori inizialmente deselezionati nella scheda Controlli per Checklist.
 - Sintesi con incidenza sui file ammissibili, categoria e priorità proposte; Dettaglio con percorso sorgente; conteggio righe modificate dal dizionario e checksum regole nei Metadati.
-- Guida operativa PDF rigenerata e integrata (Aiuto > Guida, F1, pulsante ? Analyzer). Vedere [GUIDA_SEMANTICA.md](GUIDA_SEMANTICA.md).
+- Guida operativa PDF rigenerata e integrata (Aiuto > Guida, F1, pulsante ? Analyzer). Vedere [GUIDA_SEMANTICA.md](collaudo_suite/assets/GUIDA_SEMANTICA.md).
 - Le priorità sono uno screening deterministico, non una valutazione di sicurezza. Pesi 80/20 e soglie ONNX confermati provvisoriamente, da calibrare con benchmark reale.
 
 ## Novità della versione 1.8.0 (storico)
@@ -62,11 +101,11 @@ L'integrazione diretta con l'API JARVIS non è più disponibile dalla versione 1
 - Dizionario `collaudo_suite/assets/Dizionario_tecnico.csv` già incluso (153 regole validate su 156 nel progetto ricevuto), con selezione opzionale di un CSV SharePoint sincronizzato e indicatore regole.
 - Scheda Memoria associazioni: conferma/rifiuto di coppie originali, revoca, SQLite locale all'utente; applicazione alle analisi ONNX successive con vincoli tecnici e complete-link. Possibile confronto senza memoria. Nessuna approvazione automatica né modifica del CSV.
 - Metadati e Dettaglio tracciabili, foglio Memoria per decisioni presenti nei dati, avvisi per conferme non applicate; script `tools/valuta_profili.py` per confronto offline.
-- Guida tecnica: [GUIDA_SEMANTICA.md](GUIDA_SEMANTICA.md).
+- Guida tecnica: [GUIDA_SEMANTICA.md](collaudo_suite/assets/GUIDA_SEMANTICA.md).
 
 ## Novità della versione 1.7.0 (prototipo storico)
 
-Motore semantico ONNX CPU opzionale, dizionario CSV locale o sincronizzato SharePoint, estrazione offline di candidati terminologici. Vedere [GUIDA_SEMANTICA.md](GUIDA_SEMANTICA.md) per installazione, limiti e validazione.
+Motore semantico ONNX CPU opzionale, dizionario CSV locale o sincronizzato SharePoint, estrazione offline di candidati terminologici. Vedere [GUIDA_SEMANTICA.md](collaudo_suite/assets/GUIDA_SEMANTICA.md) per installazione, limiti e validazione.
 
 ## Novità della versione 1.6.0 (storico: profili del motore classico)
 
@@ -136,9 +175,10 @@ I test in `tests/` coprono logica di analisi, MAP, GUI, aggiornamenti e rimozion
 
 | Percorso | Responsabilità |
 | --- | --- |
-| `collaudo_suite/main.py` | Finestra principale, navigazione e aggiornamenti |
-| `collaudo_suite/analyzer/` | Caricamento Excel, analisi, similarità, report e GUI |
-| `collaudo_suite/checklist/` | Estrazione MAP, checklist, salvataggio e PDF |
+| `collaudo_suite/main.py` | Finestra principale, navigazione, avvio modelli AI e aggiornamenti |
+| `collaudo_suite/analyzer/` | Caricamento Excel, analisi, similarità, memoria validata, report e GUI |
+| `collaudo_suite/analyzer/ai_engine/` | Motore AI ibrido offline (OpenVINO, embedding, LLM, cache, dizionario, benchmark) |
+| `collaudo_suite/checklist/` | Estrazione MAP basata sul rischio, controlli 5W+1H, procedure tecniche, salvataggio e PDF |
 | `collaudo_suite/control_exchange.py` | Scambio e deduplicazione dei controlli |
 | `collaudo_suite/updater.py` | Verifica release, download e integrità installer |
 | `collaudo_suite/styles.py` | Stili Qt centralizzati |
