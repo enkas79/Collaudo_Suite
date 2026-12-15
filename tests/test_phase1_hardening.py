@@ -202,7 +202,8 @@ def test_llm_engine_timeout_and_runtime_error_produce_review_required_and_no_cac
     # Verifica interruzione streamer su scadenza deadline in _generate_raw
     class FakePipe:
         def generate(self, _prompt, _gen_cfg, streamer=None):
-            time.sleep(0.06)
+            # Margine ampio rispetto al floor di 0.05s in _generate_raw (timer Windows ~15.6ms)
+            time.sleep(0.15)
             assert streamer is not None
             assert streamer("tok") == 1  # StreamingStatus.STOP per deadline scaduta
             return "tok"

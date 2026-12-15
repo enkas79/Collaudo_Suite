@@ -1,8 +1,8 @@
-# Collaudo Suite — 2.5.2
+# Collaudo Suite — 2.5.3
 
 Applicazione desktop Python/PySide6 per il collaudo software e meccanico/macchina: analizza anomalie ricorrenti da file Excel, le trasforma in controlli operativi strutturati e le integra nella checklist insieme alle segnalazioni MAP.
 
-**Versione corrente:** 2.5.2 — la fonte ufficiale è [version.txt](version.txt).
+**Versione corrente:** 2.5.3 — la fonte ufficiale è [version.txt](version.txt).
 **Autore:** Enrico Martini.
 
 ## Download e requisiti
@@ -33,6 +33,10 @@ Applicazione desktop Python/PySide6 per il collaudo software e meccanico/macchin
 - Compilazione degli esiti Pass / No pass, note, riepilogo, apertura dei link associati ai ticket, salvataggio/riapertura `.rcl.json`, autosalvataggio e esportazione/stampa PDF in background.
 
 L'integrazione diretta con l'API JARVIS non è più disponibile dalla versione 1.5.0. Utilizzare il file MAP Excel. I riferimenti storici a JARVIS nel changelog non descrivono funzionalità attuali.
+
+## Novità della versione 2.5.3
+
+- **Affidabilità test CI su Windows:** aumentato il margine temporale del test di timeout dello streamer LLM (`tests/test_phase1_hardening.py`) rispetto al floor di `0.05s` per evitare falsi negativi legati alla risoluzione del timer di sistema su Windows VM.
 
 ## Novità della versione 2.5.2
 
