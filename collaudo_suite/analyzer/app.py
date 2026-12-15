@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..app_info import log_startup
 from ..checklist.dialogs import StructuredControlDialog
 from ..checklist.procedures import TechnicalProcedureLibrary
 from ..checklist.structured_controls import StructuredControl, build_structured_control
@@ -163,9 +164,11 @@ class AnalyzerWindow(QMainWindow):
         self._model_silent: bool = True
         self._last_dir: str = ""
         self.canvas: FigureCanvasQTAgg | None = None
+        log_startup("AnalyzerWindow: load_ai_config()")
         self.ai_config = load_ai_config()
         self._process = psutil.Process(os.getpid())
         self._analysis_start_ts: float | None = None
+        log_startup("AnalyzerWindow: building widgets")
 
         central = QWidget()
         self.setCentralWidget(central)
@@ -513,8 +516,10 @@ class AnalyzerWindow(QMainWindow):
         buttons.addWidget(self.btn_send_controls)
         controls_tab_layout.addLayout(buttons)
         self.tabs.addTab(controls_tab, "Controlli per Checklist")
+        log_startup("AnalyzerWindow: MemoryPanel")
         self.memory_panel = MemoryPanel(self)
         self.tabs.addTab(self.memory_panel, "Memoria associazioni")
+        log_startup("AnalyzerWindow: ReviewRecordsPanel")
         self.review_records_panel = ReviewRecordsPanel(self)
         self.review_records_panel.memory_updated.connect(self.memory_panel.refresh)
         self.tabs.addTab(self.review_records_panel, "Revisione gruppi e record")
@@ -537,15 +542,25 @@ class AnalyzerWindow(QMainWindow):
 
         root.addWidget(self.sidebar)
         root.addWidget(content, 1)
+        log_startup("AnalyzerWindow: apply_stylesheet")
         self.apply_stylesheet()
+        log_startup("AnalyzerWindow: _load_settings")
         self._load_settings()
+        log_startup("AnalyzerWindow: _toggle_semantic_fields")
         self._toggle_semantic_fields()
+        log_startup("AnalyzerWindow: _refresh_model")
         self._refresh_model()
+        log_startup("AnalyzerWindow: _refresh_dictionary")
         self._refresh_dictionary()
+        log_startup("AnalyzerWindow: _refresh_ai_status")
         self._refresh_ai_status()
+        log_startup("AnalyzerWindow: _refresh_source_summary")
         self._refresh_source_summary()
+        log_startup("AnalyzerWindow: _sync_search_profile")
         self._sync_search_profile()
+        log_startup("AnalyzerWindow: _update_telemetry")
         self._update_telemetry()
+        log_startup("AnalyzerWindow: done")
         self._telemetry_timer = QTimer(self)
         self._telemetry_timer.setInterval(1500)
         self._telemetry_timer.timeout.connect(self._update_telemetry)

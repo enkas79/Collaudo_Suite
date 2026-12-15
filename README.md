@@ -1,8 +1,8 @@
-# Collaudo Suite — 2.5.3
+# Collaudo Suite — 2.5.4
 
 Applicazione desktop Python/PySide6 per il collaudo software e meccanico/macchina: analizza anomalie ricorrenti da file Excel, le trasforma in controlli operativi strutturati e le integra nella checklist insieme alle segnalazioni MAP.
 
-**Versione corrente:** 2.5.3 — la fonte ufficiale è [version.txt](version.txt).
+**Versione corrente:** 2.5.4 — la fonte ufficiale è [version.txt](version.txt).
 **Autore:** Enrico Martini.
 
 ## Download e requisiti
@@ -33,6 +33,11 @@ Applicazione desktop Python/PySide6 per il collaudo software e meccanico/macchin
 - Compilazione degli esiti Pass / No pass, note, riepilogo, apertura dei link associati ai ticket, salvataggio/riapertura `.rcl.json`, autosalvataggio e esportazione/stampa PDF in background.
 
 L'integrazione diretta con l'API JARVIS non è più disponibile dalla versione 1.5.0. Utilizzare il file MAP Excel. I riferimenti storici a JARVIS nel changelog non descrivono funzionalità attuali.
+
+## Novità della versione 2.5.4
+
+- **Risolto blocco avvio `CollaudoSuite.exe` in `Program Files`:** sostituito `tempfile.mkstemp` in `_is_dir_writable` (`collaudo_suite/analyzer/ai_engine/config.py`) con un singolo tentativo atomico `os.open`, evitando il loop `TMP_MAX` su `PermissionError` in Python 3.11 Windows quando la directory `models/` installata non è scrivibile.
+- **Bootstrap frozen più robusto:** aggiunti `multiprocessing.freeze_support()` in `run_suite.py`, fallback `_NullTextStream` per `stdout`/`stderr` in modalità `--windowed`, `sys.excepthook` anticipato, `window.raise_()`/`activateWindow()` e logging diagnostico su `startup.log`.
 
 ## Novità della versione 2.5.3
 

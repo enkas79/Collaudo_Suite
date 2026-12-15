@@ -662,3 +662,23 @@ def test_model_installer_lock_wait_is_cancellable_and_reports_status(tmp_path):
     assert any("già avviato in background" in s for s in statuses)
     assert any("già in corso in background" in m for m in logs)
 
+
+def test_is_dir_writable_single_probe_on_permission_error(tmp_path, monkeypatch):
+    import os
+
+    from collaudo_suite.analyzer.ai_engine.config import _is_dir_writable
+
+    target = tmp_path / "readonly_dir"
+    target.mkdir()
+
+    calls = {"n": 0}
+
+    def deny_open(*_args, **_kwargs):
+        calls["n"] += 1
+        raise PermissionError(13, "Access denied")
+
+    monkeypatch.setattr(os, "open", deny_open)
+    assert _is_dir_writable(target) is False
+    assert calls["n"] == 1
+
+

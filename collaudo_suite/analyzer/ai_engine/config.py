@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
+import uuid
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -16,18 +16,29 @@ SEED_AI_CONFIG = Path(__file__).resolve().parents[2] / "assets" / "ai_config.jso
 
 
 def _is_dir_writable(path: Path) -> bool:
-    """Verifica senza effetti collaterali se una directory (o il suo antenato esistente) è scrivibile."""
+    """Verifica con un singolo tentativo atomico se la directory (o il suo antenato) è scrivibile.
+
+    Evita ``tempfile.mkstemp`` perché su Windows + Python 3.11 ritenta fino a
+    ``TMP_MAX`` volte su ``PermissionError`` quando l'ACL nega la scrittura (es. Program Files).
+    """
     target = Path(path)
     if target.exists():
         if not target.is_dir():
             return False
+        probe = target / f".write_probe_{os.getpid()}_{uuid.uuid4().hex[:10]}"
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
         try:
-            fd, probe = tempfile.mkstemp(prefix=".write_probe_", dir=str(target))
-            os.close(fd)
-            Path(probe).unlink(missing_ok=True)
-            return True
+            fd = os.open(str(probe), flags, 0o600)
         except OSError:
             return False
+        try:
+            os.close(fd)
+        finally:
+            try:
+                probe.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return True
     probe_parent = target.parent
     while not probe_parent.exists() and probe_parent != probe_parent.parent:
         probe_parent = probe_parent.parent

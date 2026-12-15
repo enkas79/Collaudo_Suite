@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import sys
 import traceback
 from pathlib import Path
@@ -22,18 +23,59 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .analyzer.app import AnalyzerWindow
 from .app_info import (
     APP_AUTHOR,
     APP_TITLE,
     RELEASES_PAGE_URL,
     app_icon_path,
     get_app_version,
+    log_startup,
 )
-from .checklist.app import ChecklistWindow
-from .pdf_viewer import show_guide_pdf
-from .styles import HOME_QSS, SUITE_QSS
-from .updater import (
+
+
+class _NullTextStream(io.TextIOBase):
+    """Stream inerte per sys.stdout/sys.stderr assenti nei processi Windows --windowed."""
+
+    def write(self, s: str) -> int:
+        return len(s)
+
+    def flush(self) -> None:
+        return None
+
+    def isatty(self) -> bool:
+        return False
+
+
+def _ensure_stdio() -> None:
+    """Garantisce stream validi quando l'exe Windows gira con --windowed (stdout/stderr = None)."""
+    for attr in ("stdout", "stderr"):
+        if getattr(sys, attr, None) is None:
+            setattr(sys, attr, _NullTextStream())
+
+
+def exception_hook(exctype, value, tb) -> None:
+    details = "".join(traceback.format_exception(exctype, value, tb))
+    log_startup(f"UNHANDLED EXCEPTION: {details}")
+    if sys.stderr is not None:
+        print(details, file=sys.stderr)
+    app = QApplication.instance()
+    if app is not None and QThread.currentThread() == app.thread():
+        QMessageBox.critical(None, "Errore non gestito", f"{value}\n\nDettagli tecnici:\n{details}")
+
+
+_ensure_stdio()
+sys.excepthook = exception_hook
+log_startup(
+    f"Module main.py loading (frozen={getattr(sys, 'frozen', False)}, "
+    f"_MEIPASS={getattr(sys, '_MEIPASS', None)}, exe={sys.executable})",
+    reset=True,
+)
+
+from .analyzer.app import AnalyzerWindow  # noqa: E402
+from .checklist.app import ChecklistWindow  # noqa: E402
+from .pdf_viewer import show_guide_pdf  # noqa: E402
+from .styles import HOME_QSS, SUITE_QSS  # noqa: E402
+from .updater import (  # noqa: E402
     UpdateCheckWorker,
     UpdateDownloadWorker,
     UpdateInfo,
@@ -41,6 +83,8 @@ from .updater import (
     installer_download_path,
     launch_installer,
 )
+
+log_startup("Module main.py imports completed")
 
 APP_VERSION = get_app_version()
 
@@ -112,8 +156,11 @@ class SuiteMainWindow(QMainWindow):
         self.tabs.setMovable(False)
         self.setCentralWidget(self.tabs)
 
+        log_startup("SuiteMainWindow: initializing AnalyzerWindow")
         self.analyzer = AnalyzerWindow()
+        log_startup("SuiteMainWindow: initializing ChecklistWindow")
         self.checklist = ChecklistWindow()
+        log_startup("SuiteMainWindow: initializing HomePage")
         self.home = HomePage(
             open_analyzer=lambda: self.tabs.setCurrentIndex(1),
             open_checklist=lambda: self.tabs.setCurrentIndex(2),
@@ -132,9 +179,11 @@ class SuiteMainWindow(QMainWindow):
         self._build_menu_bar()
 
         self.statusBar().showMessage("Pronto")
+        log_startup("SuiteMainWindow: applying SUITE_QSS")
         self._apply_style()
         # Reapply module-specific styles after the suite stylesheet, which otherwise propagates to child windows.
         self.analyzer.apply_stylesheet()
+        log_startup("SuiteMainWindow: ready")
 
         self._update_worker: UpdateCheckWorker | None = None
         self._update_check_running = False
@@ -494,14 +543,6 @@ class SuiteMainWindow(QMainWindow):
         event.accept()
 
 
-def exception_hook(exctype, value, tb) -> None:
-    details = "".join(traceback.format_exception(exctype, value, tb))
-    print(details, file=sys.stderr)
-    app = QApplication.instance()
-    if app is not None and QThread.currentThread() == app.thread():
-        QMessageBox.critical(None, "Errore non gestito", f"{value}\n\nDettagli tecnici:\n{details}")
-
-
 def _set_windows_app_id() -> None:
     """Su Windows fa usare alla barra delle applicazioni l'icona della suite invece di quella di Python."""
     if sys.platform != "win32":
@@ -515,16 +556,28 @@ def _set_windows_app_id() -> None:
 
 
 def main() -> int:
+    log_startup("main(): entering")
     sys.excepthook = exception_hook
     _set_windows_app_id()
+    log_startup("main(): creating QApplication")
     app = QApplication(sys.argv)
+    log_startup("main(): QApplication created")
     app.setApplicationName(APP_TITLE)
     app.setOrganizationName("CollaudoTools")
     app.setStyle("Fusion")
-    app.setWindowIcon(QIcon(str(app_icon_path())))
+    icon_file = app_icon_path()
+    log_startup(f"main(): icon_path={icon_file} exists={icon_file.exists()}")
+    app.setWindowIcon(QIcon(str(icon_file)))
+    log_startup("main(): creating SuiteMainWindow")
     window = SuiteMainWindow()
+    log_startup("main(): calling window.show()")
     window.show()
-    return app.exec()
+    window.raise_()
+    window.activateWindow()
+    log_startup("main(): entering app.exec()")
+    rc = app.exec()
+    log_startup(f"main(): app.exec() exited with {rc}")
+    return rc
 
 
 if __name__ == "__main__":
