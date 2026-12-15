@@ -1115,29 +1115,10 @@ def export_pdf(
         pass_mark = _pass_text(item.result, "Pass")
         nopass_mark = _pass_text(item.result, "No pass")
         control_display = item.text
-        if isinstance(item.structured, Mapping) and item.structured:
-            extra_lines: list[str] = []
-            cid = str(item.structured.get("control_id", "") or "").strip()
-            how_txt = str(item.structured.get("how_method", "") or "").strip()
-            tol_txt = str(item.structured.get("tolerance", "") or "").strip()
-            proc_txt = str(item.structured.get("reference_procedure", "") or "").strip()
-            rev_txt = str(item.structured.get("reference_revision", "") or "").strip()
-            val_txt = str(item.validation_status or item.structured.get("validation_status", "") or "").strip()
-            if cid:
-                control_display = f"[{cid}] {control_display}"
-            if item.risk_bucket:
-                extra_lines.append(f"Origine selezione: {item.risk_bucket}")
-            if how_txt:
-                extra_lines.append(f"HOW: {how_txt}")
-            if tol_txt:
-                extra_lines.append(f"Tolleranza: {tol_txt}")
-            if proc_txt:
-                ref_full = f"{proc_txt} (Rev. {rev_txt})" if rev_txt and rev_txt != proc_txt else proc_txt
-                extra_lines.append(f"Procedura: {ref_full}")
-            if val_txt:
-                extra_lines.append(f"Stato: {val_txt}")
-            if extra_lines:
-                control_display = control_display + "\n" + " | ".join(extra_lines)
+        if item.kind in {"ANALYZER", "MAP"} and isinstance(item.structured, Mapping) and item.structured:
+            origin_txt = str(item.structured.get("origin_anomaly", "") or "").strip()
+            if origin_txt:
+                control_display = origin_txt
 
         data.append([
             _pdf_paragraph(str(display_idx), center_style),

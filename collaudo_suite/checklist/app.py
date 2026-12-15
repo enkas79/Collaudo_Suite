@@ -696,15 +696,17 @@ class ChecklistWindow(QMainWindow):
         seen = {self._control_key(item.text) for item in existing}
         added = 0
         for control in controls:
-            text = str(control.control).strip()
+            origin_text = str(control.original).strip()
+            fallback_text = str(control.control).strip()
+            text = origin_text or fallback_text
             key = self._control_key(text)
             if not text or not key or key in seen:
                 continue
             structured_dict = dict(control.structured) if isinstance(control.structured, dict) and control.structured else {}
             if not structured_dict:
                 built = build_structured_control(
-                    origin_anomaly=str(control.original or text),
-                    title=text,
+                    origin_anomaly=text,
+                    title=fallback_text or text,
                     machine_config=str(control.machine or ""),
                     occurrences=max(1, int(control.occurrences or 1)),
                     tickets=[control.ticket] if str(control.ticket).strip() else (),
@@ -1347,7 +1349,11 @@ class ChecklistWindow(QMainWindow):
 
         updated = dlg.result_control
         updated_dict = updated.to_dict()
-        new_text = updated.compact_text() if item.kind == "SICUREZZA" else (updated.what_check or item.text)
+        new_text = (
+            updated.compact_text()
+            if item.kind == "SICUREZZA"
+            else (updated.origin_anomaly.strip() or item.text)
+        )
         new_item = ChecklistItem(
             text=new_text,
             source=item.source,
@@ -1833,6 +1839,10 @@ class ChecklistWindow(QMainWindow):
                 note = str(raw.get("note", ""))
                 raw_structured = raw.get("structured")
                 structured_map = raw_structured if isinstance(raw_structured, dict) else None
+                if kind in {"ANALYZER", "MAP"} and structured_map:
+                    origin_txt = str(structured_map.get("origin_anomaly", "") or "").strip()
+                    if origin_txt:
+                        text = origin_txt
                 records.append(
                     ChecklistRecord(
                         text,

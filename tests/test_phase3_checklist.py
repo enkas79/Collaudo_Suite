@@ -359,6 +359,12 @@ def test_risk_mixed_sampling_mandatory_safety_llm_guard_and_audit(tmp_path: Path
 
     sections = parse_procedure_document(pdf_out, approved=True)
     assert sections
+    full_pdf_text = "\n".join(f"{s.section_title}\n{s.body_text}" for s in sections)
+    assert "Controllo funghi" in full_pdf_text or "emergenza" in full_pdf_text
+    assert "Fungo emergenza non ripristina blocco" in full_pdf_text
+    assert "[CTRL-" not in full_pdf_text
+    assert "Origine selezione:" not in full_pdf_text
+    assert "HOW:" not in full_pdf_text
 
 
 def test_control_exchange_preserves_structured_payload_roundtrip(tmp_path: Path) -> None:
@@ -442,6 +448,9 @@ def test_checklist_window_phase3_workflow_and_project_roundtrip(tmp_path: Path) 
                 win._inspect_selected_control()
 
             assert win.current_items[first_idx].origin_kind == ORIGIN_OPERATOR_VALIDATED
+            map_items_in_win = [i for i in win.current_items if i.kind == "MAP"]
+            assert map_items_in_win
+            assert all(i.text == "Perdita aria su valvola" for i in map_items_in_win)
 
             # Salvataggio & ricaricamento .rcl.json
             project_path = tmp_path / "phase3_work.rcl.json"
@@ -607,9 +616,11 @@ def test_analyzer_populate_controls_builds_and_exports_structured_controls(tmp_p
             assert analyzer.controls_table.rowCount() == 1
             selected = analyzer.selected_controls()
             assert len(selected) == 1
+            assert selected[0].control == "Perdita olio su centralina asse X"
             assert selected[0].structured
             assert selected[0].structured["component"] == "Asse X"
             assert selected[0].structured["tolerance"] == MISSING_TECH_DATA_LABEL
+            assert "Controllare stato" not in selected[0].control
         finally:
             analyzer.close()
             analyzer.wait_for_background_tasks(1000)

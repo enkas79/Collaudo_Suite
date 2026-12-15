@@ -1488,7 +1488,7 @@ class AnalyzerWindow(QMainWindow):
             original_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             self.controls_table.setItem(index, 1, original_item)
 
-            ctrl_item = QTableWidgetItem(structured.compact_text())
+            ctrl_item = QTableWidgetItem(original or structured.origin_anomaly)
             ctrl_item.setToolTip(
                 f"ID: {structured.control_id} | Stato: {structured.validation_status}\n"
                 f"Tolleranza: {structured.tolerance}\nProcedura: {structured.reference_procedure}"
@@ -1555,13 +1555,15 @@ class AnalyzerWindow(QMainWindow):
             except ValueError:
                 occurrences = 1
             structured_payload: dict[str, object] = {}
+            original_text = value(1)
             if 0 <= row < len(self._structured_controls_by_row):
                 struct_obj = StructuredControl.from_dict(self._structured_controls_by_row[row].to_dict())
-                struct_obj.what_check = control_text
+                if control_text != original_text:
+                    struct_obj.what_check = control_text
                 structured_payload = struct_obj.to_dict()
             controls.append(ExternalControl(
                 control=control_text,
-                original=value(1),
+                original=original_text,
                 occurrences=occurrences,
                 latest_date=value(4),
                 machine=value(5),
