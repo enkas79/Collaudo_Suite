@@ -96,14 +96,21 @@ _SECTION_TITLES = {
 }
 
 
-class MapLoadWorker(QObject):
+class MapLoadWorker(QThread):
     """Carica e filtra il file MAP con metadati di rischio senza bloccare il thread GUI."""
 
-    finished = Signal(object)
+    loaded = Signal(object)
     failed = Signal(str)
 
-    def __init__(self, path: Path, filter_text: str, reference_date: date, months_back: int | None) -> None:
-        super().__init__()
+    def __init__(
+        self,
+        path: Path,
+        filter_text: str,
+        reference_date: date,
+        months_back: int | None,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
         self.path = path
         self.filter_text = filter_text
         self.reference_date = reference_date
@@ -117,15 +124,17 @@ class MapLoadWorker(QObject):
                 reference_date=self.reference_date,
                 months_back=self.months_back,
             )
-            self.finished.emit((candidates, stats))
+            if not self.isInterruptionRequested():
+                self.loaded.emit((candidates, stats))
         except Exception as exc:
-            self.failed.emit(str(exc))
+            if not self.isInterruptionRequested():
+                self.failed.emit(str(exc))
 
 
-class PdfExportWorker(QObject):
+class PdfExportWorker(QThread):
     """Genera il PDF della checklist fuori dal thread della GUI."""
 
-    finished = Signal(str)
+    pdf_created = Signal(str)
     failed = Signal(str)
 
     def __init__(
@@ -136,8 +145,9 @@ class PdfExportWorker(QObject):
         *,
         sampling_audit: dict[str, Any] | None = None,
         seed: int | None = None,
+        parent: QObject | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(parent)
         self.records = records
         self.output_path = output_path
         self.header_info = header_info
@@ -154,18 +164,20 @@ class PdfExportWorker(QObject):
                 seed=self.seed,
                 sampling_audit=self.sampling_audit,
             )
-            self.finished.emit(str(path))
+            if not self.isInterruptionRequested():
+                self.pdf_created.emit(str(path))
         except Exception as exc:
-            self.failed.emit(str(exc))
+            if not self.isInterruptionRequested():
+                self.failed.emit(str(exc))
 
 
-class MapFiltersWorker(QObject):
+class MapFiltersWorker(QThread):
     """Legge le famiglie Commercial code dal file MAP fuori dal thread GUI."""
 
-    finished = Signal(object)
+    filters_ready = Signal(object)
 
-    def __init__(self, path: Path) -> None:
-        super().__init__()
+    def __init__(self, path: Path, parent: QObject | None = None) -> None:
+        super().__init__(parent)
         self.path = path
 
     def run(self) -> None:
@@ -173,7 +185,8 @@ class MapFiltersWorker(QObject):
             options = available_map_filters(self.path if self.path.exists() else None)
         except Exception:
             options = available_map_filters(None)
-        self.finished.emit(options)
+        if not self.isInterruptionRequested():
+            self.filters_ready.emit(options)
 
 
 class ChecklistWindow(QMainWindow):
@@ -472,17 +485,13 @@ class ChecklistWindow(QMainWindow):
     def _start_map_filter_refresh(self, path: Path) -> None:
         if self._filter_thread is not None and self._filter_thread.isRunning():
             return
-        worker = MapFiltersWorker(path)
-        thread = QThread()
-        worker.moveToThread(thread)
-        worker.finished.connect(self._on_map_filters_loaded)
-        worker.finished.connect(thread.quit)
-        thread.started.connect(worker.run)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(self._on_map_filter_thread_finished)
-        self._filter_thread = thread
+        # Sottoclasse QThread con parent=self: evita distruzioni premature di Shiboken cross-thread.
+        worker = MapFiltersWorker(path, parent=self)
+        worker.filters_ready.connect(self._on_map_filters_loaded)
+        worker.finished.connect(self._on_map_filter_thread_finished)
+        self._filter_thread = worker
         self._filter_worker = worker
-        thread.start()
+        worker.start()
 
     def _on_map_filters_loaded(self, options: object) -> None:
         self._apply_map_filter_options(list(options))
@@ -492,7 +501,8 @@ class ChecklistWindow(QMainWindow):
         self._filter_thread = None
         self._filter_worker = None
         if thread is not None:
-            thread.wait(2000)
+            if thread.isRunning():
+                thread.wait(2000)
             thread.deleteLater()
 
     def _apply_sampling_config(self, cfg: RiskSamplingConfig) -> None:
@@ -774,24 +784,19 @@ class ChecklistWindow(QMainWindow):
             return
         self.preview_btn.setEnabled(False)
         self.summary_label.setText("Caricamento e filtro del file MAP in corso...")
-        thread = QThread()
         worker = MapLoadWorker(
             path,
             map_filter,
             reference_date=self._collaudo_reference_date(),
             months_back=self._selected_map_period_months() or None,
+            parent=self,
         )
-        worker.moveToThread(thread)
-        worker.finished.connect(self._on_map_load_finished)
+        worker.loaded.connect(self._on_map_load_finished)
         worker.failed.connect(self._on_map_load_failed)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        thread.started.connect(worker.run)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(self._on_map_load_thread_finished)
-        self._map_load_thread = thread
+        worker.finished.connect(self._on_map_load_thread_finished)
+        self._map_load_thread = worker
         self._map_load_worker = worker
-        thread.start()
+        worker.start()
 
     def _on_map_load_finished(self, result: object) -> None:
         self.preview_btn.setEnabled(True)
@@ -815,7 +820,8 @@ class ChecklistWindow(QMainWindow):
         self._map_load_thread = None
         self._map_load_worker = None
         if thread is not None:
-            thread.wait(2000)
+            if thread.isRunning():
+                thread.wait(2000)
             thread.deleteLater()
 
     def refresh_preview(self, *, _loaded_map_pool: list[ChecklistItem] | None = None) -> None:
@@ -1572,23 +1578,17 @@ class ChecklistWindow(QMainWindow):
             dict(self._header_info()),
             sampling_audit=audit_payload,
             seed=seed_val,
+            parent=self,
         )
-        thread = QThread()
-        worker.moveToThread(thread)
-        # Slot legati a self (thread GUI): Qt usa una connessione accodata, mai lambda nel thread worker.
-        worker.finished.connect(self._on_pdf_export_finished)
+        worker.pdf_created.connect(self._on_pdf_export_finished)
         worker.failed.connect(self._on_pdf_export_failed)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        thread.started.connect(worker.run)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(self._on_pdf_thread_finished)
-        self._pdf_thread = thread
+        worker.finished.connect(self._on_pdf_thread_finished)
+        self._pdf_thread = worker
         self._pdf_worker = worker
         self._pdf_for_print = for_print
         self.summary_label.setText("Generazione PDF in corso...")
         QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
-        thread.start()
+        worker.start()
 
     def _on_pdf_thread_finished(self) -> None:
         QApplication.restoreOverrideCursor()
@@ -1596,7 +1596,8 @@ class ChecklistWindow(QMainWindow):
         self._pdf_thread = None
         self._pdf_worker = None
         if thread is not None:
-            thread.wait(2000)
+            if thread.isRunning():
+                thread.wait(2000)
             thread.deleteLater()
 
     def _on_pdf_export_finished(self, pdf_path: str) -> None:
@@ -1633,7 +1634,8 @@ class ChecklistWindow(QMainWindow):
     def wait_for_background_tasks(self, timeout_ms: int = 5000) -> None:
         """Attende i thread ancora attivi prima della chiusura dell'applicazione."""
         for thread in (self._pdf_thread, self._map_load_thread, self._filter_thread):
-            if thread is not None and not thread.isFinished():
+            if thread is not None and thread.isRunning():
+                thread.requestInterruption()
                 thread.quit()
                 thread.wait(timeout_ms)
 

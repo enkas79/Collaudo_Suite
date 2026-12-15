@@ -41,10 +41,10 @@ from .structured_controls import (
 )
 
 
-class ProcedureImportWorker(QObject):
+class ProcedureImportWorker(QThread):
     """Analizza e importa documenti tecnici fuori dal main thread GUI (§16)."""
 
-    finished = Signal(object)
+    imported = Signal(object)
     failed = Signal(str)
 
     def __init__(
@@ -54,8 +54,9 @@ class ProcedureImportWorker(QObject):
         *,
         approved: bool,
         metadata_overrides: dict[str, str],
+        parent: QObject | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(parent)
         self.library_path = library_path
         self.doc_path = doc_path
         self.approved = approved
@@ -64,14 +65,16 @@ class ProcedureImportWorker(QObject):
     def run(self) -> None:
         try:
             lib = TechnicalProcedureLibrary(self.library_path)
-            imported = lib.import_document(
+            result = lib.import_document(
                 self.doc_path,
                 approved=self.approved,
                 metadata_overrides=self.metadata_overrides,
             )
-            self.finished.emit(imported)
+            if not self.isInterruptionRequested():
+                self.imported.emit(result)
         except Exception as exc:
-            self.failed.emit(str(exc))
+            if not self.isInterruptionRequested():
+                self.failed.emit(str(exc))
 
 
 class StructuredControlDialog(QDialog):
@@ -378,24 +381,19 @@ class ProcedureLibraryDialog(QDialog):
         self.btn_import.setEnabled(False)
         self.lbl_status.setText("Indicizzazione documento tecnico in corso...")
 
-        thread = QThread()
         worker = ProcedureImportWorker(
             self.library.path,
             Path(path_str),
             approved=approved,
             metadata_overrides={},
+            parent=self,
         )
-        worker.moveToThread(thread)
-        worker.finished.connect(self._on_import_finished)
+        worker.imported.connect(self._on_import_finished)
         worker.failed.connect(self._on_import_failed)
-        worker.finished.connect(thread.quit)
-        worker.failed.connect(thread.quit)
-        thread.started.connect(worker.run)
-        thread.finished.connect(worker.deleteLater)
-        thread.finished.connect(self._on_import_thread_finished)
-        self._import_thread = thread
+        worker.finished.connect(self._on_import_thread_finished)
+        self._import_thread = worker
         self._import_worker = worker
-        thread.start()
+        worker.start()
 
     def _on_import_finished(self, imported: object) -> None:
         self.btn_import.setEnabled(True)
@@ -413,7 +411,8 @@ class ProcedureLibraryDialog(QDialog):
         self._import_thread = None
         self._import_worker = None
         if thread is not None:
-            thread.wait(2000)
+            if thread.isRunning():
+                thread.wait(2000)
             thread.deleteLater()
 
     def _toggle_selected_approved(self) -> None:

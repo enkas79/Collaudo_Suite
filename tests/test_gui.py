@@ -49,8 +49,8 @@ class SuiteGuiTests(unittest.TestCase):
     def _cleanup_window(self) -> None:
         self.window.checklist._dirty = False
         self.window.close()
-        self.window.checklist.wait_for_background_tasks(1500)
-        self.window.analyzer.wait_for_background_tasks(1500)
+        self.window.checklist.wait_for_background_tasks(3000)
+        self.window.analyzer.wait_for_background_tasks(3000)
         self.window.deleteLater()
         self.app.processEvents()
 
@@ -203,12 +203,13 @@ class SuiteGuiTests(unittest.TestCase):
                     mock.patch("collaudo_suite.checklist.app.QMessageBox") as box:
                 checklist._start_pdf_export(target, for_print=False)
                 self.assertIsNotNone(checklist._pdf_thread)
-                checklist._pdf_thread.finished.connect(loop.quit)
-                timer.start(20000)
-                try:
-                    loop.exec()
-                finally:
-                    timer.stop()
+                if not checklist._pdf_thread.isFinished():
+                    checklist._pdf_thread.finished.connect(loop.quit)
+                    timer.start(20000)
+                    try:
+                        loop.exec()
+                    finally:
+                        timer.stop()
                 self.app.processEvents()
 
             box.critical.assert_not_called()
@@ -256,7 +257,7 @@ class SuiteGuiTests(unittest.TestCase):
         checklist.add_external_controls([
             ExternalControl(control="Verificare finecorsa", original="Finecorsa", ticket="500")
         ])
-        checklist.refresh_preview()
+        checklist.refresh_preview(_loaded_map_pool=[])
         self.assertTrue(checklist._dirty)
 
         # Trova riga dato (salta riga intestazione sezione)
