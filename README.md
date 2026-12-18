@@ -137,6 +137,7 @@ I tre profili usano algoritmo Combinato e stemming italiano. Personalizzato mant
 - Codici tecnici riportati nei risultati e nei controlli suggeriti; preferenze Analyzer persistenti.
 - Checklist: cache dei metadati MAP invalidata al cambiamento del file; miglioramenti nella gestione delle modifiche e dell'autosalvataggio.
 - Aggiornamenti Windows: generazione del checksum SHA-256 dell'installer nella CI e verifica durante il download quando il checksum è disponibile; un hash non corrispondente interrompe l'aggiornamento.
+- Aggiornamenti Windows: verifica della firma Authenticode dopo il download (firma presente ma non valida = installer scartato; installer non firmato accettato) e voce **Aiuto → Ripristina versione precedente** che scarica e reinstalla la release stabile precedente.
 - Guida PDF aggiornata, rimozione di codice e documenti obsoleti, ampliamento dei test di regressione per core, GUI e updater.
 
 ## Versioni intermedie
@@ -162,6 +163,12 @@ py -3.11 -m venv .venv
 .venv\Scripts\activate
 python -m pip install -r requirements.txt
 python run_suite.py
+```
+
+`requirements.in` è il manifesto delle dipendenze; `requirements.txt` è il lockfile (versioni esatte) generato con:
+
+```bash
+uv pip compile requirements.in --universal --python-version 3.11 -o requirements.txt
 ```
 
 In alternativa, nell'ambiente Python attivo:

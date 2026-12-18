@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..styles import DIALOG_BANNER_QSS, DIALOG_BOLD_QSS, DIALOG_CAUTION_QSS, DIALOG_WARNING_QSS
 from .procedures import SUPPORTED_PROCEDURE_EXTENSIONS, ProcedureSection, TechnicalProcedureLibrary
 from .sampling import SAMPLING_MODE_RANDOM, SAMPLING_MODE_RISK_MIXED, RiskSamplingConfig
 from .structured_controls import (
@@ -111,19 +112,19 @@ class StructuredControlDialog(QDialog):
             f"Stato: {self._control.validation_status}"
         )
         banner.setWordWrap(True)
-        banner.setStyleSheet("font-weight: 700; padding: 6px 8px; background: #eef4f8; border: 1px solid #cbd5e1; border-radius: 4px;")
+        banner.setStyleSheet(DIALOG_BANNER_QSS)
         root.addWidget(banner)
 
         if self._control.safety_warning:
             warn_lbl = QLabel(self._control.safety_warning)
             warn_lbl.setWordWrap(True)
-            warn_lbl.setStyleSheet("color: #7f1d1d; background: #fee2e2; border: 1px solid #fca5a5; padding: 8px; border-radius: 4px; font-weight: 600;")
+            warn_lbl.setStyleSheet(DIALOG_WARNING_QSS)
             root.addWidget(warn_lbl)
 
         if self._control.conflicts:
             conf_lbl = QLabel("CONFLITTI TRA FONTI TECNICHE:\n- " + "\n- ".join(self._control.conflicts))
             conf_lbl.setWordWrap(True)
-            conf_lbl.setStyleSheet("color: #78350f; background: #fef3c7; border: 1px solid #fcd34d; padding: 8px; border-radius: 4px;")
+            conf_lbl.setStyleSheet(DIALOG_CAUTION_QSS)
             root.addWidget(conf_lbl)
 
         scroll = QScrollArea()
@@ -271,7 +272,7 @@ class ProcedureLibraryDialog(QDialog):
         detail_layout = QVBoxLayout(detail_box)
         self.lbl_citation = QLabel("Seleziona una sezione per visualizzare il dettaglio.")
         self.lbl_citation.setWordWrap(True)
-        self.lbl_citation.setStyleSheet("font-weight: 700;")
+        self.lbl_citation.setStyleSheet(DIALOG_BOLD_QSS)
         detail_layout.addWidget(self.lbl_citation)
         self.txt_preview = QTextEdit()
         self.txt_preview.setReadOnly(True)

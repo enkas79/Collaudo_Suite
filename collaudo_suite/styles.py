@@ -136,6 +136,14 @@ QTabBar::tab {{ padding: 8px 12px; background: #e8ebef; }}
 QTabBar::tab:selected {{ background: white; font-weight: 700; border-bottom: 2px solid #2878a8; }}
 """
 
+# Stili dei messaggi nei dialog della checklist (padding/raggio in multipli di 4 px).
+DIALOG_BANNER_QSS = "font-weight: 700; padding: 8px; background: #eef4f8; border: 1px solid #cbd5e1; border-radius: 4px;"
+DIALOG_WARNING_QSS = (
+    "color: #7f1d1d; background: #fee2e2; border: 1px solid #fca5a5; padding: 8px; border-radius: 4px; font-weight: 600;"
+)
+DIALOG_CAUTION_QSS = "color: #78350f; background: #fef3c7; border: 1px solid #fcd34d; padding: 8px; border-radius: 4px;"
+DIALOG_BOLD_QSS = "font-weight: 700;"
+
 CHECKLIST_TABLE_QSS = """
 #checklistSummary {
     background: #ffffff;

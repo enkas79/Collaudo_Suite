@@ -24,11 +24,11 @@
   `Leggi prima consegna.md, poi [file]. Le decisioni in consegna.md restano valide salvo nuove evidenze o bug bloccanti. Riparti da: [passo].`
 
 ## Sviluppo software (solo repository di codice)
-- Python 3.9+, OOP, type hints PEP 484 obbligatori. Separazione tra GUI, logica di business, configurazione e moduli dedicati.
+- Python 3.9+ (in questo repo: 3.11+), OOP, type hints PEP 484 obbligatori. Separazione tra GUI, logica di business, configurazione e moduli dedicati.
 - Per modelli Google usare `google-genai`.
 - Prima di modifiche strutturali, proponi un piano con file, segnali/slot e worker.
-- Lavoro su branch; merge/push su `main` solo con `pytest` e `ruff` verdi.
-- Dipendenze: manifesto leggibile (`requirements.in` / `pyproject.toml`) e lockfile; non installare pacchetti extra senza approvazione.
+- Lavoro su branch; merge/push su `main` (in questo repo `master`) solo con `pytest` e `ruff` verdi.
+- Dipendenze: manifesto leggibile (`requirements.in` / `pyproject.toml`) e lockfile (in questo repo `requirements.txt`, generato da `requirements.in`); non installare pacchetti extra senza approvazione.
 
 ## Requisiti condizionali (solo app desktop GUI)
 - Solo PyQt6 o PySide6; QSS centralizzato (multipli di 4/8 px, contrasto WCAG AA, tema chiaro/scuro).

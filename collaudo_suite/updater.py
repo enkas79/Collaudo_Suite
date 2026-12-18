@@ -5,6 +5,7 @@ import json
 import os
 import re
 import ssl
+import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -18,6 +19,7 @@ from PySide6.QtCore import QThread, Signal
 from .app_info import GITHUB_OWNER, GITHUB_REPO
 
 RELEASES_API_URL = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases/latest"
+RELEASES_LIST_URL = f"https://api.github.com/repos/{GITHUB_OWNER}/{GITHUB_REPO}/releases?per_page=20"
 REQUEST_TIMEOUT = 6
 DOWNLOAD_TIMEOUT = 30
 DOWNLOAD_CHUNK_SIZE = 256 * 1024
@@ -126,6 +128,10 @@ def fetch_latest_release() -> UpdateInfo | None:
     with _urlopen(request, timeout=REQUEST_TIMEOUT) as response:
         payload = json.loads(response.read().decode("utf-8"))
 
+    return _info_from_payload(payload)
+
+
+def _info_from_payload(payload: dict) -> UpdateInfo | None:
     tag = str(payload.get("tag_name", "")).strip()
     if not tag:
         return None
@@ -141,6 +147,54 @@ def fetch_latest_release() -> UpdateInfo | None:
         release_url=release_url,
         sha256_url=_pick_sha256_url(assets, download_url),
     )
+
+
+def pick_previous_release(payloads: list[dict], current_version: str) -> UpdateInfo | None:
+    """Release stabile più recente con versione < corrente e installer scaricabile."""
+    best: UpdateInfo | None = None
+    for payload in payloads:
+        if payload.get("draft") or payload.get("prerelease"):
+            continue
+        info = _info_from_payload(payload)
+        if info is None or not info.download_url or not is_newer_version(current_version, info.version):
+            continue
+        if best is None or is_newer_version(info.version, best.version):
+            best = info
+    return best
+
+
+def fetch_previous_release(current_version: str) -> UpdateInfo | None:
+    """Rollback: ultima release precedente a quella installata (None se assente)."""
+    request = urllib.request.Request(
+        RELEASES_LIST_URL,
+        headers={"Accept": "application/vnd.github+json", "User-Agent": USER_AGENT},
+    )
+    with _urlopen(request, timeout=REQUEST_TIMEOUT) as response:
+        payloads = json.loads(response.read().decode("utf-8"))
+    return pick_previous_release(payloads if isinstance(payloads, list) else [], current_version)
+
+
+def verify_authenticode(path: Path) -> None:
+    """Verifica la firma Authenticode dell'installer (solo Windows).
+
+    Firma valida o assente: accettato (gli installer attuali non sono firmati,
+    l'integrità resta garantita dallo SHA-256). Firma presente ma non valida
+    (manomessa o non attendibile): errore.
+    shortcut: installer non firmati accettati, rendere obbligatoria la firma quando esiste un certificato code-signing.
+    """
+    if sys.platform != "win32":
+        return
+    script = "(Get-AuthenticodeSignature -LiteralPath $args[0]).Status"
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script, str(path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    status = result.stdout.strip()
+    if status not in {"Valid", "NotSigned"}:
+        raise ValueError(f"Verifica firma Authenticode non riuscita (stato: {status or result.stderr.strip() or 'sconosciuto'}).")
 
 
 def can_self_install(info: UpdateInfo, platform: str | None = None) -> bool:
@@ -229,6 +283,11 @@ class UpdateDownloadWorker(QThread):
                     )
 
             os.replace(partial, self._destination)
+            try:
+                verify_authenticode(self._destination)
+            except Exception:
+                self._destination.unlink(missing_ok=True)
+                raise
         except Exception as exc:
             try:
                 partial.unlink(missing_ok=True)
@@ -250,19 +309,27 @@ class UpdateCheckWorker(QThread):
     no_update = Signal()
     check_failed = Signal(str)
 
-    def __init__(self, current_version: str, parent=None) -> None:
+    def __init__(self, current_version: str, parent=None, *, rollback: bool = False) -> None:
         super().__init__(parent)
         self._current_version = current_version
+        self._rollback = rollback
 
     def run(self) -> None:
         try:
-            info = fetch_latest_release()
+            info = fetch_previous_release(self._current_version) if self._rollback else fetch_latest_release()
         except Exception as exc:
             if not self.isInterruptionRequested():
                 self.check_failed.emit(str(exc))
             return
 
         if self.isInterruptionRequested():
+            return
+
+        if self._rollback:
+            if info is None:
+                self.no_update.emit()
+            else:
+                self.update_available.emit(info)
             return
 
         if info is None:

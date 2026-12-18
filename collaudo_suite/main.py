@@ -187,6 +187,7 @@ class SuiteMainWindow(QMainWindow):
 
         self._update_worker: UpdateCheckWorker | None = None
         self._update_check_running = False
+        self._rollback_mode = False
         self._download_worker: UpdateDownloadWorker | None = None
         self._download_progress: QProgressDialog | None = None
         self._download_version = ""
@@ -314,6 +315,10 @@ class SuiteMainWindow(QMainWindow):
         self.update_action.triggered.connect(lambda: self._check_for_updates(silent=False))
         help_menu.addAction(self.update_action)
 
+        self.rollback_action = QAction("Ripristina versione precedente...", self)
+        self.rollback_action.triggered.connect(lambda: self._check_for_updates(silent=False, rollback=True))
+        help_menu.addAction(self.rollback_action)
+
         help_menu.addSeparator()
         about_action = QAction(f"Informazioni su {APP_TITLE}", self)
         about_action.triggered.connect(self.show_about)
@@ -338,15 +343,16 @@ class SuiteMainWindow(QMainWindow):
     def _ensure_ai_models_on_startup(self) -> None:
         self.analyzer.ensure_models_background(silent=True)
 
-    def _check_for_updates(self, *, silent: bool) -> None:
+    def _check_for_updates(self, *, silent: bool, rollback: bool = False) -> None:
         if self._update_check_running:
             if not silent:
                 self.statusBar().showMessage("Verifica aggiornamenti già in corso...", 4000)
             return
 
         self._update_silent = silent
+        self._rollback_mode = rollback
         self._update_check_running = True
-        worker = UpdateCheckWorker(APP_VERSION)
+        worker = UpdateCheckWorker(APP_VERSION, rollback=rollback)
         worker.update_available.connect(self._on_update_available)
         worker.no_update.connect(self._on_no_update)
         worker.check_failed.connect(self._on_update_check_failed)
@@ -367,6 +373,9 @@ class SuiteMainWindow(QMainWindow):
             worker.deleteLater()
 
     def _on_update_available(self, info: UpdateInfo) -> None:
+        if self._rollback_mode:
+            self._on_rollback_available(info)
+            return
         self.statusBar().showMessage(f"Nuova versione disponibile: {info.version}", 10000)
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Information)
@@ -389,6 +398,21 @@ class SuiteMainWindow(QMainWindow):
             url = QUrl(target)
             if target and url.scheme().lower() == "https":
                 QDesktopServices.openUrl(url)
+
+    def _on_rollback_available(self, info: UpdateInfo) -> None:
+        if not can_self_install(info):
+            QMessageBox.information(self, "Ripristino", f"La versione {info.version} non ha un installer Windows scaricabile.")
+            return
+        answer = QMessageBox.question(
+            self,
+            "Ripristina versione precedente",
+            f"Scaricare e reinstallare la versione {info.version} (attuale: {APP_VERSION})?\n\n"
+            "I dati utente non vengono modificati dall'installer.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self._start_update_download(info)
 
     def _start_update_download(self, info: UpdateInfo) -> None:
         if self._download_worker is not None:
@@ -490,6 +514,9 @@ class SuiteMainWindow(QMainWindow):
 
     def _on_no_update(self) -> None:
         if not self._update_silent:
+            if self._rollback_mode:
+                QMessageBox.information(self, "Ripristino", "Nessuna versione precedente disponibile nelle release.")
+                return
             self.statusBar().showMessage("Nessun aggiornamento disponibile.", 6000)
             QMessageBox.information(self, "Aggiornamenti", "Stai già usando l'ultima versione disponibile.")
 

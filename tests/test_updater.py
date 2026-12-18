@@ -160,3 +160,23 @@ class UpdateDownloadWorkerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(QCoreApplication is None, "PySide6 non disponibile")
+class RollbackTests(unittest.TestCase):
+    def test_pick_previous_release_skips_newer_prerelease_and_missing_installer(self):
+        from collaudo_suite.updater import pick_previous_release
+
+        def rel(tag, **extra):
+            assets = [{"name": f"Setup-{tag}.exe", "browser_download_url": f"https://x/Setup-{tag}.exe"}]
+            return {"tag_name": tag, "assets": assets, **extra}
+
+        payloads = [
+            rel("v2.6.0"),
+            rel("v2.5.4"),
+            rel("v2.5.3"),
+            rel("v2.5.2", prerelease=True),
+            {"tag_name": "v2.5.1", "assets": []},
+        ]
+        self.assertEqual(pick_previous_release(payloads, "2.5.4").version, "2.5.3")
+        self.assertIsNone(pick_previous_release(payloads[:1], "2.5.0"))
